@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, beforeEach, test } from 'node:test'
 import { modules } from './harness.mjs'
-const { server, result: [{ TRACKS, RACES }, { Track, VERGE }, { Car, CARS, CAR }, { Race, MANNERS, RIVALS, starsFor, starsIn, ordinal }, Storage] } = await modules(['game/Tracks', 'game/Track', 'game/Car', 'game/Race', 'game/Storage'])
+const { server, result: [{ TRACKS, RACES }, { Track, VERGE }, { Car, CARS, CAR }, { Race, MANNERS, RIVALS, starsFor, starsIn, ordinal }, Storage, { soil }] } = await modules(['game/Tracks', 'game/Track', 'game/Car', 'game/Race', 'game/Storage', 'cars'])
 after(() => server.close())
 const DT = 1 / 120, tracks = TRACKS.map(def => new Track(def)), GO = { steer: 0, throttle: 1, brake: 0, boost: 0, handbrake: 0 }
 const laps = tracks.slice(0, RACES), trial = tracks[RACES], circuit = tracks.find(t => t.bridge)
@@ -88,6 +88,28 @@ test('the bridge goes over the road, and cars above and below it never touch', (
   const race = new Race(circuit, { manners: 0 }); race.countdown = 0; race.racers.length = 2
   const [a, b] = race.racers; a.car.reset(over, 0); b.car.reset(under, 0); race.bump()
   assert.ok(!a.car.hit && !b.car.hit)
+})
+test('the arrow boards point the way the road goes', () => {
+  const ways = new Set()
+  for (const t of tracks) for (const b of t.bends) {
+    const p = t.board(b, 0), road = t.at((b.from + b.to) / 2)
+    const x = Math.cos(p.yaw) * p.way, z = -Math.sin(p.yaw) * p.way // the board's own right, in the world
+    assert.ok(x * Math.sin(road.yaw) + z * Math.cos(road.yaw) > 0.99, `${t.def.name}: corner at ${b.from.toFixed(0)} m points back`)
+    assert.ok(Math.sin(p.yaw) * (road.x - p.x) + Math.cos(p.yaw) * (road.z - p.z) > 0, `${t.def.name}: a board faces away`)
+    ways.add(p.way)
+  }
+  assert.equal(ways.size, 2)
+})
+test('Monte Carload has a tunnel, long enough to notice and clear of the start', () => {
+  const t = tracks[3], [from, to] = t.def.tunnel.map(v => v * t.length)
+  assert.ok(from > 30 && to - from > 90); assert.ok(t.inside((from + to) / 2) && !t.inside(0) && !t.inside(to + 1))
+  assert.ok(t.covered(from - 5) && !t.covered(from - 40)); assert.equal(t.hazard(from - 20, 40), 'Tunnel')
+})
+test('cars get dirty where it is dirty, and water washes them', () => {
+  const after = (dirt, on, seconds) => { for (let i = 0; i < seconds * 120; i++) dirt = soil(dirt, on, 30, 0, DT); return dirt }
+  const [mud, earth, gravel, sand, snow, tarmac] = ['mud', 'earth', 'gravel', 'sand', 'snow', 'tarmac'].map(s => after(0, s, 3))
+  assert.ok(mud > earth * 3 && earth > gravel && gravel >= sand && sand > snow && snow > 0 && tarmac === 0)
+  assert.ok(after(1, 'water', 1) < 0.1 && after(1, 'water', 0.3) > 0.5); assert.equal(after(0.9, 'tarmac', 5), 0.9); assert.ok(after(0, 'mud', 60) === 1)
 })
 test('a fast car takes off over a crest, and lands', () => {
   const t = tracks[0], [at] = t.def.crests[1], c = new Car(t, CARS[0]); c.reset(at * t.length - 30, 0); c.v = 36

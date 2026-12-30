@@ -14,7 +14,7 @@ One of the Tiny Tarmac **Flat Out** games: racing games, set in the same small w
 
 ## How to play
 
-Start at the back, and finish in the top three to open the next track. **Going sideways fills the boost gauge**, and holding Boost empties it. Pull the handbrake while turning and the tail comes round. Deep mud and water slow you down, and ice barely turns you at all.
+Start at the back, and finish in the top three to open the next track. **Going sideways fills the boost gauge**, and holding Boost empties it. Pull the handbrake while turning and the tail comes round. Deep mud and water slow you down, and ice barely turns you at all. Cars get dirty as they go, and water washes them clean. That's only for looks.
 
 The card at the top is your co-driver: which way the next corner goes, how tight it is, from 1 (nearly a hairpin) to 6 (hardly there), and anything else in the way.
 
@@ -25,7 +25,7 @@ Choose a track and your rivals, then a car. Each has its own colour and its own 
 | 1. Bucket and Spade | Sand, beside the sea, at midday | 3 |
 | 2. Stick in the Mud | Farm tracks in the rain, with deep mud | 3 |
 | 3. Cold Shoulder | Snow and ice, at dusk | 3 |
-| 4. Monte Carload | Tarmac, tight and twisty, round the casino at night | 3 |
+| 4. Monte Carload | Tarmac, tight and twisty, round the casino and through a tunnel beside the harbour, at night | 3 |
 | 5. Cross Purposes | A special stage on a race circuit, over and under its own bridge, at sunset | 3 |
 | 6. Long Way Home | A time trial from one end to the other, mostly gravel, at dawn | – |
 
@@ -71,4 +71,4 @@ node tests/play.mjs  # the computer drives every track at every difficulty, and 
 
 `?track=5` starts a race straight away, with `&manners=3` to choose the rivals, and `?unlock` opens every track.
 
-`src/game/Tracks.ts` has the tracks: a list of corners, each with a radius, and what the road is made of. `Track.ts` turns those into a road, with its crests and its bridge, and finds the quickest line along it. `Car.ts` is the driving, `Driver.ts` the rivals and `Race.ts` the rules, at a fixed 120 steps a second. None of those draw anything. `src/world/World.ts` builds the scenery round whichever track it is given, a few milliseconds at a time so that the menus stay smooth. `src/cars.ts` makes the cars, each from a handful of curves, and `Showroom.ts` draws the garage. Three.js, TypeScript and Vite; every model and sound is made in code.
+`src/game/Tracks.ts` has the tracks: a list of corners, each with a radius, and what the road is made of. `Track.ts` turns those into a road, with its crests, its bridge and its tunnel, and finds the quickest line along it. `Car.ts` is the driving, `Driver.ts` the rivals and `Race.ts` the rules, at a fixed 120 steps a second. None of those draw anything. `src/world/World.ts` builds the scenery round whichever track it is given, a few milliseconds at a time so that the menus stay smooth. `src/cars.ts` makes the cars, each from a handful of curves, and `Showroom.ts` draws the garage. Three.js, TypeScript and Vite; every model and sound is made in code.

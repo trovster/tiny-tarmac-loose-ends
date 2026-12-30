@@ -3,8 +3,10 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { roundel } from './roundel'
 import { Batch, flat, shade } from './Shapes'
+import type { Material } from 'three'
 import type { Colour, Place } from './Shapes'
 import type { Car, CarDef, Model } from './game/Car'
+import type { Surface } from './game/Tracks'
 
 const DARK = 0x26272d, BLACK = 0x15161a, CHROME = 0xd3d8dd, STEEL = 0x8f959d, CREAM = 0xf3ead6, YELLOW = 0xffbe3d, SMOKE = 0x223240, LEATHER = 0x8a5533, RED = 0xd8352c
 const BODY = 0xffffff // in the painted parts, white is whatever colour the car is
@@ -351,28 +353,62 @@ const flames = (() => { let g: BufferGeometry | undefined; return () => {
   return g
 } })()
 
+/** What each surface does to the bodywork: the colour of it, how much sticks each second, and how dirty it can make a car. Water washes it off again. */
+export const GRIME: Record<Surface, { colour: number; rate: number; most: number }> = {
+  mud: { colour: 0x452b18, rate: 0.32, most: 1 }, earth: { colour: 0x62432a, rate: 0.04, most: 0.85 },
+  gravel: { colour: 0xa58a66, rate: 0.024, most: 0.6 }, sand: { colour: 0xcdb07a, rate: 0.024, most: 0.6 },
+  snow: { colour: 0xe6edf8, rate: 0.008, most: 0.3 }, ice: { colour: 0xe6edf8, rate: 0, most: 0 }, tarmac: { colour: 0x4b4c57, rate: 0, most: 0 },
+  water: { colour: 0, rate: -1.1, most: 1 },
+}
+/** How dirty a car is after a moment on a surface, 0 to 1. More sticks when it's sideways, and nothing in the air. */
+export function soil(dirt: number, on: Surface, speed: number, slide: number, dt: number) {
+  const { rate, most } = GRIME[on], more = rate * Math.min(1, speed / 12) * dt
+  return rate < 0 ? Math.max(0, dirt + more) : Math.max(dirt, Math.min(most, dirt + more * (1 + slide)))
+}
+/** Paint that gets dirty in splodges, from the sills up and most at the back. Every part of one car shares its `dirt`; `thick` is how well it covers. */
+interface Dirt { level: { value: number }; colour: { value: Color } }
+function dirty<T extends MeshPhongMaterial | MeshLambertMaterial>(m: T, { level, colour }: Dirt, thick: number) {
+  m.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, { uDirt: level, uGrime: colour, uThick: { value: thick } })
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = position;')
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vSpot; uniform float uDirt, uThick; uniform vec3 uGrime;
+      float speck(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.55); }
+      float lump(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); vec2 e = vec2(0., 1.);
+        return mix(mix(mix(speck(i), speck(i + e.yxx), f.x), mix(speck(i + e.xyx), speck(i + e.yyx), f.x), f.y), mix(mix(speck(i + e.xxy), speck(i + e.yxy), f.x), mix(speck(i + e.xyy), speck(i + e.yyy), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      if (uDirt > .001) {
+        float splat = lump(vSpot * 5.) * .6 + lump(vSpot * 14.) * .4, reach = uDirt * 1.42 - max(0., vSpot.y - .2) * .8 - vSpot.z * .07;
+        diffuseColor.rgb = mix(diffuseColor.rgb, uGrime * (.78 + .44 * splat), smoothstep(-.06, .06, reach - splat) * uThick);
+      }`)
+  }
+  return m
+}
 const trim = flat(), shine = new MeshPhongMaterial({ vertexColors: true, specular: 0x9a9a9a, shininess: 70 }), glass = new MeshPhongMaterial({ vertexColors: true, specular: 0xffffff, shininess: 110, transparent: true, opacity: 0.66, depthWrite: false })
-const lamps = new MeshBasicMaterial({ color: 0xfff2cf }), fire = new MeshBasicMaterial({ vertexColors: true }), lift = new Color(0xffffff)
+const lamps = new MeshBasicMaterial({ color: 0xfff2cf }), fire = new MeshBasicMaterial({ vertexColors: true }), lift = new Color(0xffffff), tint = new Color()
 /** Cars are lifted and warmed at night, so that they still stand out. Goes for every car made after it. */
 export const vehicleMood = (glow: number) => { lift.setRGB(1 + glow * 2, 1 + glow * 1.5, 1 + glow * 0.8); for (const m of [trim, shine, glass]) m.color.copy(lift) }
 
-/** A rally car: it leans in corners, dips under braking, and spits flame on the boost. */
+/** A rally car: it gets dirty, leans in corners, dips under braking, and spits flame on the boost. */
 export class CarModel {
   readonly root = new Group()
   private body = new Group()
   private wheels: Group[]
-  private own: [MeshPhongMaterial, MeshLambertMaterial, MeshBasicMaterial]
+  private own: Material[]
+  private dirt: Dirt = { level: { value: 0 }, colour: { value: new Color() } }
+  private grime = new Color()
   private tail: MeshBasicMaterial
   private flames: Mesh
   private spin = 0; private roll = 0; private dip = 0; private last = 0; private pitch = 0
   constructor(def: CarDef, colour: number, number: number) {
-    const c = build(def.id), coat = new MeshPhongMaterial({ vertexColors: true, color: new Color(colour).multiply(lift), specular: 0x6a6a6a, shininess: 55 }), badge = new MeshLambertMaterial({ map: roundel(number), alphaTest: 0.5, color: lift })
-    this.tail = new MeshBasicMaterial({ color: 0x7a1d1a }); this.own = [coat, badge, this.tail]
+    const c = build(def.id), { dirt } = this, coat = dirty(new MeshPhongMaterial({ vertexColors: true, color: new Color(colour).multiply(lift), specular: 0x6a6a6a, shininess: 55 }), dirt, 0.92)
+    const badge = dirty(new MeshLambertMaterial({ map: roundel(number), alphaTest: 0.5, color: lift }), dirt, 0.3), plastic = dirty(trim.clone(), dirt, 0.7), stripes = dirty(shine.clone(), dirt, 0.92) // the number stays readable
+    this.tail = new MeshBasicMaterial({ color: 0x7a1d1a }); this.own = [coat, badge, plastic, stripes, this.tail]
     const add = (g: BufferGeometry, m: Mesh['material'], cast = true) => { const o = new Mesh(g, m); o.castShadow = cast; o.receiveShadow = cast; this.body.add(o); return o }
-    add(c.paint, coat); add(c.trim, trim); add(c.shine, shine); add(c.badges, badge, false).receiveShadow = true; add(c.head, lamps, false); add(c.tail, this.tail, false); add(c.glass, glass, false)
+    add(c.paint, coat); add(c.trim, plastic); add(c.shine, stripes); add(c.badges, badge, false).receiveShadow = true; add(c.head, lamps, false); add(c.tail, this.tail, false); add(c.glass, glass, false)
     this.flames = add(flames(), fire, false); this.flames.visible = false; this.flames.position.z = c.end + 2.1
     this.wheels = c.axles.flatMap(z => [-1, 1].map(s => {
-      const pivot = new Group(), m = new Mesh(c.wheel, trim)
+      const pivot = new Group(), m = new Mesh(c.wheel, plastic)
       m.castShadow = m.receiveShadow = true; pivot.add(m); pivot.position.set(s * c.track, WHEEL, z); return pivot
     }))
     this.root.add(this.body, ...this.wheels)
@@ -388,6 +424,12 @@ export class CarModel {
     const rattle = c.kerb && c.v > 3 ? Math.sin(time * 90) * 0.035 : 0
     this.body.rotation.set(-this.dip * 0.9, 0, this.roll); this.body.position.y = 0.04 + rattle + (c.kerb || c.rough ? 0.06 : 0)
     this.spin += c.v * dt / WHEEL
+    if (c.air < 0.05) { // new dirt covers the old, a bit at a time
+      const { level, colour } = this.dirt, before = level.value, { rate, most, colour: fresh } = GRIME[c.surface]
+      level.value = soil(before, c.surface, Math.abs(c.v), c.slide, dt)
+      if (rate > 0 && before < most + 0.1) this.grime.lerp(tint.set(fresh), before < 0.02 ? 1 : Math.min(1, rate * 2.5 * dt / before))
+      colour.value.copy(this.grime).multiply(lift)
+    }
     this.wheels.forEach((w, i) => { w.rotation.y = i > 1 ? -c.steer * 0.32 : 0; w.children[0].rotation.x = this.spin })
     this.tail.color.set(c.v < -0.2 ? 0xffffff : c.braking ? 0xff4a3a : 0x7a1d1a)
     this.flames.visible = c.boosting; if (c.boosting) { this.flames.scale.set(1, 1, 1 + 0.06 * Math.sin(time * 70)) }

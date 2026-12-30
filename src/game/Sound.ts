@@ -23,6 +23,7 @@ export class Sound {
   private rumble: GainNode
   private rumbleOsc: OscillatorNode
   private whoosh: GainNode
+  private echo: GainNode
   private sources: AudioScheduledSourceNode[] = []
   private wait: Record<string, number> = {}
 
@@ -56,6 +57,10 @@ export class Sound {
     this.rumble = this.gain(0, this.drive)
     this.rumbleOsc = this.oscillator('square', 40, this.filter('lowpass', 420, 0.8, this.rumble))
     this.whoosh = this.hiss('bandpass', 900, 0.6)
+    // The tunnel: everything again, a little later and duller each time.
+    const late = ctx.createDelay(0.5); late.delayTime.value = 0.085
+    late.connect(this.filter('lowpass', 1100, 0.6, this.gain(0.5, late))); late.connect(this.master)
+    this.echo = this.gain(0, late); this.drive.connect(this.echo)
     void ctx.resume()
   }
   private gain(value: number, to: AudioNode | AudioParam) { const g = this.ctx.createGain(); g.gain.value = value; g.connect(to as AudioNode); return g }
@@ -78,6 +83,7 @@ export class Sound {
     set(this.road.gain, down * speed * 0.05 + (c.rough ? 0.06 : 0)); set(this.squeal.gain, grippy * c.slide * 0.1, 0.04); set(this.screech.gain, grippy * c.slide * 0.045, 0.04)
     set(this.loose.gain, wet ? 0 : down * SURFACES[c.surface].loose * speed * (0.05 + c.slide * 0.11)); set(this.spray.gain, wet ? down * speed * 0.16 : 0, 0.03)
     set(this.rumble.gain, c.kerb && c.v > 3 ? 0.13 : 0, 0.02); set(this.rumbleOsc.frequency, 14 + Math.abs(c.v) * 1.5)
+    set(this.echo.gain, c.track.inside(c.s) ? 0.75 : 0, 0.08)
     set(this.whoosh.gain, c.boosting ? 0.2 : 0, 0.05)
   }
   private tone(type: Wave, from: number, to: number, length: number, level: number, delay = 0) {

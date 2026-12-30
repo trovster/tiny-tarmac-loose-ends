@@ -1,4 +1,4 @@
-import { Color, ConeGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three'
+import { Color, ConeGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three'
 import { glow } from '../game/Effects'
 import { grid } from '../game/Race'
 import { BANK, plot, racingLine } from '../game/Track'
@@ -13,7 +13,7 @@ import type { Kit, Pick, Truck } from './Kit'
 import { blocks, palm, street, tree } from './Town'
 
 const YELLOW = 0xffbe3d, INK = 0x24262c, AMBER = 0xf0b46c, GREEN = 0x1f5a48, RED = 0xd8352c, WHITE = 0xf3ead6, CORAL = 0xff8f7a, TEAL = 0x3f8f86, BLUE = 0x4b6fa5
-const PAINT = 0xe4dfd2, KERBSTONE = 0xc4bbae, SNOW = 0xf2f6ff, WOOD = 0x8a6547, STONE = 0xa9a79c, STEEL = 0x3b4048, CONCRETE = 0xb4aea2
+const PAINT = 0xe4dfd2, KERBSTONE = 0xc4bbae, SNOW = 0xf2f6ff, WOOD = 0x8a6547, STONE = 0xa9a79c, STEEL = 0x3b4048, CONCRETE = 0xb4aea2, HEDGE = 0x5f7440
 const FLAGS = [AMBER, YELLOW, 0x7fd8f5, WHITE, 0x8fd19e]
 const AXLE = Math.PI / 2
 /** Heights of the flat things on the ground (m): the verge, then the road, then what's painted on it, then the kerbs. */
@@ -44,7 +44,7 @@ export class World {
   private leafMaterial = flat()
   private glassMaterial = new MeshLambertMaterial({ vertexColors: true })
   private deckMaterial = flat()
-  /** The bridge, apart from the rest, because it has to be seen through. */
+  /** The bridge, and the roof of the tunnel, apart from the rest because they have to be seen through. */
   private deck = new Batch()
   private waves: Mesh[] = []
   private pools?: InstancedMesh
@@ -64,6 +64,7 @@ export class World {
     yield* w.road(kit)
     yield* w.barriers(kit)
     if (track.bridge) w.bridge(kit)
+    if (track.def.tunnel) w.tunnel(kit, track.def.tunnel)
     yield* w.roadside(kit)
     if (track.def.looks[0][1] === 'town') {
       yield* blocks(kit, track, w.truck, { x: 30, z: 23, r: 18 })
@@ -76,7 +77,7 @@ export class World {
     if (track.def.looks[0][1] === 'beach') w.sea(kit)
     w.crowd = new Crowd(w.stands(rand), rand); yield
     for (const [grid, material, cast] of [[kit.ground, flat(), false], [kit.solid, flat(), true], [kit.leaves, w.leafMaterial, true], [kit.glass, w.glassMaterial, false]] as const) for (const m of grid.meshes(material, cast)) { w.root.add(m); yield }
-    if (track.bridge) w.root.add(w.deck.mesh(w.deckMaterial))
+    if (track.bridge || track.def.tunnel) w.root.add(w.deck.mesh(w.deckMaterial))
     w.root.add(w.crowd.root, ...w.waves); w.lettering()
     return w
   }
@@ -95,9 +96,9 @@ export class World {
     this.crowd.update(time)
     this.waves.forEach((w, i) => { const t = time * 0.55 + i * 2.1; w.position.z = Math.sin(t) * 1.3 - i * 0.2; w.position.y = Math.sin(t) * -0.05 })
   }
-  /** Fades the bridge while somebody is driving underneath it. */
+  /** Fades the bridge or the roof of the tunnel while somebody is driving underneath it. */
   fade(beneath: boolean, dt: number) {
-    if (!this.track.bridge) return
+    if (!this.track.bridge && !this.track.def.tunnel) return
     const m = this.deckMaterial, to = beneath ? 0.11 : 1
     m.opacity += (to - m.opacity) * (1 - Math.exp(-9 * dt))
     if (m.opacity > 0.985 && !beneath) m.opacity = 1
@@ -242,6 +243,36 @@ export class World {
     }
   }
 
+  /** A wall on one side, pillars and the sea on the other, and a promenade with hedges for a roof. */
+  private tunnel({ solid, glass }: Kit, [from, to]: [number, number]) {
+    const { track, deck } = this, { edge, step, length } = track, a = Math.round(from * length / step), b = Math.round(to * length / step), w = edge + 1.7, HEIGHT = 5.2, every = 4, TILE = 0xd9cfba
+    this.deckMaterial.shadowSide = DoubleSide // the roof is a single sheet
+    const strip = (c: Colour, d0: number, d1: number, y: number) => { deck.offset = undefined; deck.band(c, this.side(a, b, d0), this.side(a, b, d1), y) }
+    strip(CONCRETE, -w, w, HEIGHT); for (const s of [-1, 1]) strip(0x5f7440, s * (w - 2.3), s * (w - 0.7), HEIGHT + 0.03)
+    strip(0xc9b897, -w + 3.1, w - 3.1, HEIGHT + 0.03)
+    for (let i = a, k = 0; i < b; i += every, k++) {
+      const s = (i + every / 2) * step, l = every * step + 0.08
+      for (const side of [-1, 1]) {
+        const p = track.beside(s, side * (edge + 1.15)), q = solid.put(p, p.yaw), way = -side // towards the road is the other way round from right, seen in the model's own x
+        if (side < 0) q.box(CONCRETE, 0.8, HEIGHT, l).box(TILE, 0.08, 2.7, l, { x: -way * 0.42, y: 0.9 }).box(TEAL, 0.1, 0.3, l, { x: -way * 0.43, y: 1.5 }).box(shade(TILE, 0.75), 0.1, HEIGHT - 0.9, 0.06, { x: -way * 0.43, y: 0.9, z: -l / 2 })
+        else { q.box(CONCRETE, 0.8, 0.95, l).box(CONCRETE, 0.8, 0.8, l, { y: HEIGHT - 0.8 }); if (k % 2 === 0) q.box(shade(CONCRETE, 1.1), 0.75, HEIGHT, 0.75) }
+        glass.put(p, p.yaw).box(0xffe9bd, 0.14, 0.24, l * 0.62, { x: -way * 0.5, y: HEIGHT - 0.75 })
+        const o = track.beside(s, side * (w - 0.15)); deck.offset = { x: o.x, y: HEIGHT, z: o.z, ry: o.yaw }; deck.box(shade(CONCRETE, 1.12), 0.35, 0.7, l) // the parapet
+        if (k % 2) { const h = track.beside(s, side * (w - 1.5)); deck.offset = { x: h.x, y: HEIGHT, z: h.z, ry: h.yaw }; deck.box(HEDGE, 1, 0.8, l * 1.5) }
+        if (k % 6 === (side > 0 ? 3 : 0)) this.lamps.push(track.beside(s, side * (edge - 0.6)))
+      }
+      if (k % 2) { const m = track.at(s); glass.put(m, m.yaw).box(0xffe9bd, 0.3, 0.1, 1.7, { y: HEIGHT - 0.35 }) }
+    }
+    for (const [i, out] of [[a, -1], [b, 1]]) { // a portal at each end
+      const f = track.point(i)
+      deck.offset = { x: f.x, y: HEIGHT, z: f.z, ry: f.yaw }
+      deck.box(CONCRETE, w * 2 + 0.6, 1.5, 0.7, { y: -0.6 }).box(shade(CONCRETE, 1.15), w * 2 + 1, 0.2, 0.95, { y: 0.9 })
+      for (let k = 0; k < 11; k++) deck.box(k % 2 ? INK : YELLOW, w * 2 / 11, 0.45, 0.06, { x: (k - 5) * w * 2 / 11, y: -0.45, z: out * 0.38 })
+      for (const side of [-1, 1]) solid.put(track.beside(i * step, side * (edge + 1.25)), f.yaw).box(shade(CONCRETE, 1.08), 1.2, HEIGHT, 1)
+    }
+    deck.offset = undefined
+  }
+
   private *barriers({ solid, rand }: Kit) {
     const { track } = this, { edge, step, points } = track, n = points.length, every = 2, last = track.open ? n - 1 : n
     const bend = (i: number) => track.bends.some(b => { const o = track.open ? i * step - b.from + 8 : track.lap(i * step - b.from + 8); return o > 0 && o < b.to - b.from + 22 })
@@ -271,17 +302,17 @@ export class World {
     if (track.open) for (const i of [0, n - 1]) { const f = points[i], b = solid.put(f, f.yaw); for (let k = 0; k < 9; k++) b.taper(k % 2 ? RED : WHITE, edge * 2 / 9, 0.95, 0.55, edge * 2 / 9, 0.3, { x: (k - 4) * edge * 2 / 9 }) }
     // Arrows round the outside of each corner, and tyres on the way out of it.
     for (const b of track.bends) {
-      const out = -b.side, mid = (b.from + b.to) / 2, look = this.lookAt(mid)
+      const out = -b.side, look = this.lookAt((b.from + b.to) / 2)
       if ((b.to - b.from) / b.radius > 0.5) for (const o of [-5.4, 0, 5.4]) {
-        const p = track.beside(mid + o * Math.min(1, (b.to - b.from) / 16), out * (edge + 1.25))
+        const p = track.board(b, o), { way } = p
         if (track.room(p.x, p.z) < 0.4 || p.y > 0.4 || !this.clear(p.x, p.z, 0.5)) continue
-        const q = solid.put(p, p.yaw + (out > 0 ? Math.PI / 2 : -Math.PI / 2)), way = b.side * -out // facing the road: its own right is where the road comes from, or goes to
+        const q = solid.put(p, p.yaw)
         q.box(STEEL, 0.12, 1.1, 0.12, { x: -0.7 }).box(STEEL, 0.12, 1.1, 0.12, { x: 0.7 }).box(YELLOW, 2.3, 1.15, 0.12, { y: 1, rx: -0.25 })
         for (const v of [-0.55, 0.35]) for (const h of [-1, 1]) q.box(INK, 0.72, 0.2, 0.06, { x: v * way + 0.1 * way, y: 1.5 + h * 0.21, z: 0.07 + -h * 0.06, rz: -h * way * 0.72, rx: -0.25 })
       }
       if (look === 'circuit' || look === 'town') for (let s = b.to - 12; s < b.to + 4; s += 1.05) {
         const p = track.beside(s, out * (edge + 1.05)), t = solid.at(p.x, p.z), c = rand() < 0.3 ? WHITE : 0x2b2c33
-        if (track.room(p.x, p.z) > 0.5 && p.y < 0.1) t.cylinder(c, 0.5, 0.85, {}, 9).cylinder(0x17181c, 0.26, 0.03, { y: 0.85 }, 8)
+        if (track.room(p.x, p.z) > 0.5 && p.y < 0.1 && !track.inside(s, 1)) t.cylinder(c, 0.5, 0.85, {}, 9).cylinder(0x17181c, 0.26, 0.03, { y: 0.85 }, 8)
       }
     }
   }
@@ -292,7 +323,7 @@ export class World {
     const apart = [...def.zones ?? []].filter(z => z[2] === 'water')
     for (let i = 0; i < all; i++) for (const side of [1, -1]) {
       const s = 14 + ((from + i) % all + 0.5) * 11, t = s / track.length, spots = [-4.2, -2, 0, 2, 4.2].flatMap(o => [1.4, 4.6].map(d => track.beside(s + o, side * (edge + d))))
-      if (s > 60 && s < track.length - 60 && [-6, 0, 6].every(o => !track.at(s + o).curve) && !apart.some(([a, b]) => t > a - 0.03 && t < b + 0.03) && spots.every(({ x, z, y }) => track.room(x, z) > 1 && y < 0.05 && (!town || !street(Math.round(x / CELL), Math.round(z / CELL))) && !inside([...def.parks ?? [], ...def.water ? [def.water] : []], x, z))) return track.beside(s, side * (edge + 3.1))
+      if (s > 60 && s < track.length - 60 && !track.inside(s, 12) && [-6, 0, 6].every(o => !track.at(s + o).curve) && !apart.some(([a, b]) => t > a - 0.03 && t < b + 0.03) && spots.every(({ x, z, y }) => track.room(x, z) > 1 && y < 0.05 && (!town || !street(Math.round(x / CELL), Math.round(z / CELL))) && !inside([...def.parks ?? [], ...def.water ? [def.water] : []], x, z))) return track.beside(s, side * (edge + 3.1))
     }
   }
   /** Lampposts, lanterns, bunting, and the arch at each end. */
@@ -302,7 +333,7 @@ export class World {
     for (let s = 14; s < track.length - 8; s += 11, k++) for (const side of [-1, 1]) {
       if (side < 0) yield
       const look = this.lookAt(s), lamp = (k + (side > 0 ? 1 : 0)) % 2 === 0, p = track.beside(s, side * (edge + (lamp ? 1.5 : 2.3)))
-      if (look !== 'town' && look !== 'village' && look !== 'winter' || track.room(p.x, p.z) < 0.8 || p.y > 0.05 || this.wet(p.x, p.z) || !this.clear(p.x, p.z, 0.6)) continue
+      if (look !== 'town' && look !== 'village' && look !== 'winter' || track.room(p.x, p.z) < 0.8 || p.y > 0.05 || track.inside(s, 3) || this.wet(p.x, p.z) || !this.clear(p.x, p.z, 0.6)) continue
       const yaw = p.yaw + (side > 0 ? -Math.PI / 2 : Math.PI / 2) + Math.PI // the arm reaches over the road
       if (look === 'winter') { // a storm lantern on a pole
         if (!lamp) continue
@@ -318,7 +349,7 @@ export class World {
       const look = this.lookAt(s)
       if (![-6, 0, 6].every(o => !track.at(s + o).curve && track.at(s + o).y < 0.05) || look !== 'circuit' && look !== 'town' && look !== 'village' && s > 60) continue
       const yaw = track.at(s).yaw, span = edge + 0.8
-      if (track.beneath(s, 6)) continue
+      if (track.beneath(s, 6) || track.inside(s, 6)) continue
       for (const o of [-span, span]) { const p = track.beside(s, o); solid.at(p.x, p.z).cylinder(0xe9e2d2, 0.09, 6.4, {}, 6).blob(YELLOW, 0.2, { y: 6.5 }) }
       const count = Math.round(span * 2 / 0.95)
       for (let i = 0; i < count; i++) {
@@ -385,7 +416,7 @@ export class World {
   private stands(rand: () => number) {
     const { track } = this, { edge } = track, spots: Spot[] = []
     const row = (from: number, to: number, side: number, each: number) => { for (let s = from; s < to; s += each) for (const back of [0, 1.1]) {
-      if (rand() < 0.25 || track.open && s < 2) continue
+      if (rand() < 0.25 || track.open && s < 2 || track.inside(s, 2)) continue
       const p = track.beside(s + rand() * 0.5, side * (edge + 1.25 + back + rand() * 0.3))
       if (p.y < 0.05 && track.room(p.x, p.z) > 0.9 && this.clear(p.x, p.z, 0.3) && !this.wet(p.x, p.z)) spots.push({ x: p.x, y: 0, z: p.z, yaw: p.yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2) })
     } }
@@ -399,7 +430,7 @@ export class World {
     void document.fonts.load('italic 900 100px Barlow').then(() => {
       let k = 0
       for (let s = track.line + 24; s < track.length - 50; s += 9) {
-        if ([-12, 0, 12].some(o => track.at(s + o).curve || track.at(s + o).y > 0 || track.surface(s + o) !== 'tarmac') || track.beneath(s, 12)) continue
+        if ([-12, 0, 12].some(o => track.at(s + o).curve || track.at(s + o).y > 0 || track.surface(s + o) !== 'tarmac') || track.beneath(s, 12) || track.inside(s, 10)) continue
         const p = track.beside(s, 0), t = texts[k++ % texts.length]
         this.root.add(words(t, '#e4dfd2', Math.min(track.half * 1.7, t.length * 1.6), p.x, p.z, p.yaw + Math.PI, Y.mark + 0.012)); s += 60
       }

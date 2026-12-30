@@ -112,6 +112,15 @@ export class Track {
   surface(s: number) { return this.ground[this.index(s)] }
   /** Whether a place on the road is under the bridge. */
   beneath(s: number, more = 0) { return !!this.bridge && Math.abs(this.gap(this.bridge.under, s)) < this.edge + 2 + more }
+  /** Whether a place on the road is in the tunnel, or that much `before` it or `after` it (m). */
+  inside(s: number, before = 0, after = before) { const { tunnel } = this.def, t = this.lap(s); return !!tunnel && t > tunnel[0] * this.length - before && t < tunnel[1] * this.length + after }
+  /** Whether whatever is over the road has to be seen through, for a car at `s`. */
+  covered(s: number) { return this.beneath(s, 4) || this.inside(s, 13, 7) }
+  /** An arrow board on the outside of a corner, `along` metres from its middle. It faces the road, and `way` is 1 if the arrow points to the board's own right (+x), or -1. */
+  board(b: Bend, along: number) {
+    const out = -b.side, p = this.beside((b.from + b.to) / 2 + along * Math.min(1, (b.to - b.from) / 16), out * (this.edge + 1.25))
+    return { ...p, yaw: p.yaw + out * Math.PI / 2, way: b.side }
+  }
   /** Distance round the lap, from 0 up to its length. */
   lap(s: number) { return this.open ? clamp(s, 0, this.length - 1e-6) : ((s % this.length) + this.length) % this.length }
   at(s: number): Frame {
@@ -146,6 +155,7 @@ export class Track {
   hazard(s: number, ahead: number): string {
     const { zones = [], crests = [] } = this.def, all: [at: number, what: string][] = crests.map(([at]) => [at * this.length - 14, 'Jump'])
     for (const [from, , what] of zones) if (what === 'water' || what === 'mud' || what === 'ice') all.push([from * this.length, SURFACES[what].name])
+    if (this.def.tunnel) all.push([this.def.tunnel[0] * this.length, 'Tunnel'])
     if (this.bridge) all.push([this.bridge.over - this.bridge.span - RAMP, 'Bridge'])
     let near = ahead, name = ''
     for (const [at, what] of all) { const d = this.gap(s, at); if (d > -6 && d < near) { near = d; name = what } }

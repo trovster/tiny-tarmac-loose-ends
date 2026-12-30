@@ -37,6 +37,8 @@ export interface TrackDef {
   crests?: [at: number, high: number, long: number][]
   /** The road crosses itself on a bridge, the first or the second time round. */
   bridge?: 'first' | 'second'
+  /** Where the road goes through a tunnel, as shares of the lap. */
+  tunnel?: [from: number, to: number]
   /** Red and white kerbs, on a proper circuit. */
   kerbs?: boolean
   /** What's beside the road, from each share of the lap onwards. */
@@ -66,7 +68,7 @@ export const TRACKS: TrackDef[] = [
   {
     id: 'monte-carload', name: 'Monte Carload', light: 'night', laps: 3, half: 6, start: 108, surface: 'tarmac', kerbs: true, looks: [[0, 'town']],
     corners: [[-172, 66, 18], [70, 66, 30], [148, 40, 20], [150, -14, 17], [96, -22, 15], [92, -58, 15], [152, -66, 15], [150, -108, 17], [36, -108, 18], [30, -30, 17], [-34, -22, 16], [-44, -86, 15], [-88, -86, 14], [-92, -12, 16], [-176, -4, 18]],
-    water: [-330, 82, 330, 190], parks: [[-20, 0, 80, 46]],
+    tunnel: [0.041, 0.136], water: [-330, 82, 330, 190], parks: [[-20, 0, 80, 46]],
   },
   {
     id: 'cross-purposes', name: 'Cross Purposes', light: 'sunset', laps: 3, half: 7.6, start: 100, surface: 'tarmac', kerbs: true, bridge: 'second', looks: [[0, 'circuit']],

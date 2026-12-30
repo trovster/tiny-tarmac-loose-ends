@@ -200,7 +200,7 @@ export class Game {
     if (this.beams.visible) this.beams.place(race.racers.map(r => r.car))
     this.puffs.update(dt)
     this.view.update(car, dt)
-    this.world!.update(this.time); this.world!.fade(race.track.beneath(car.s, 4), dt); this.snow.update(dt, this.view.focus.x, this.view.focus.z); this.rain.update(dt, this.view.focus.x, this.view.focus.z)
+    this.world!.update(this.time); this.world!.fade(race.track.covered(car.s), dt); this.snow.update(dt, this.view.focus.x, this.view.focus.z); this.rain.update(dt, this.view.focus.x, this.view.focus.z)
     if (this.mode === 'playing') {
       this.announce(dt)
       this.sound?.update(car); this.ui.update(race)
