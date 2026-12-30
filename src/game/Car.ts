@@ -135,6 +135,7 @@ export class Car {
 
     this.x += Math.sin(this.way) * this.v * dt; this.z += Math.cos(this.way) * this.v * dt
     this.settle()
+    if (this.track.open) this.stop()
     this.barrier(dt)
     this.fly(dt)
 
@@ -160,6 +161,14 @@ export class Car {
     const at = this.track.locate(this.x, this.z, this.s)
     this.s = at.s; this.d = at.d; this.curve = at.frame.curve; this.angle = wrap(this.yaw - at.frame.yaw)
     this.slope = at.frame.slope * Math.cos(this.angle)
+  }
+  /** The walls across the two ends of an open stage. */
+  private stop() {
+    const { track } = this, end = track.length - CAR.halfLength - 1, s = clamp(this.s, CAR.halfLength + 1, end), over = this.s - s
+    if (!over) return
+    const { yaw } = track.at(s)
+    this.x -= Math.sin(yaw) * over; this.z -= Math.cos(yaw) * over; this.s = s
+    if (Math.cos(this.way - yaw) * this.v * over > 0) { this.hit = Math.max(this.hit, Math.abs(this.v)); this.v *= -0.2 }
   }
   /** Keeps the whole car, not just its middle, inside the barriers. A graze costs little, and head-on costs nearly everything. */
   private barrier(dt: number) {

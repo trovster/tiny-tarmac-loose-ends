@@ -237,7 +237,7 @@ const BODIES: Record<Model, (k: Kit) => void> = {
     pair(s => k.soft(k.paint, BODY, 0.07, 0.4, 0.3, { x: s * 0.72, y: 1.2, z: -1.98, rx: -0.22 }, 0.025).soft(k.paint, BODY, 0.04, 0.24, 0.52, { x: s * 0.97, y: 1.4, z: -2.06 }, 0.018))
     k.soft(k.paint, BODY, 1.94, 0.06, 0.44, { y: 1.42, z: -2.06, rx: -0.12 }, 0.026).soft(k.trim, BLACK, 1.5, 0.045, 0.2, { y: 1.22, z: -2.04, rx: -0.1 }, 0.02) // the wing
     k.vent(-0.5, 1.46).pod(1.92, 0.76, [0.17, 0.5], 0.125).flaps(RED)
-    pair(s => k.soft(k.head, 0xffffff, 0.34, 0.15, 0.08, { x: s * 0.6, y: 0.72, z: 2.1, ry: s * 0.32 }, 0.03).soft(k.trim, 0xff9d2e, 0.1, 0.12, 0.08, { x: s * 0.8, y: 0.72, z: 1.98, ry: s * 0.7 }, 0.025).soft(k.tail, 0xffffff, 0.4, 0.15, 0.06, { x: s * 0.56, y: 0.78, z: -2.22, ry: s * -0.16 }, 0.03))
+    pair(s => k.soft(k.head, 0xffffff, 0.34, 0.15, 0.08, { x: s * 0.54, y: 0.7, z: 2.19, ry: s * 0.2 }, 0.03).soft(k.trim, 0xff9d2e, 0.1, 0.12, 0.08, { x: s * 0.76, y: 0.7, z: 2.09, ry: s * 0.75 }, 0.025).soft(k.tail, 0xffffff, 0.4, 0.15, 0.06, { x: s * 0.5, y: 0.78, z: -2.26, ry: s * -0.08 }, 0.03))
     k.soft(k.trim, BLACK, 1.2, 0.22, 0.08, { y: 0.44, z: 2.16 }, 0.03).soft(k.trim, BLACK, 1.5, 0.05, 0.24, { y: 0.3, z: 2.12 }, 0.02).soft(k.trim, BLACK, 1.4, 0.2, 0.1, { y: 0.42, z: -2.18 }, 0.03)
     k.soft(k.trim, BLACK, 0.5, 0.09, 0.04, { y: 0.72, z: 2.19 }, 0.02).plates([0, 0.52, 2.215], [0, 0.6, -2.26]).pipes(0.46, 0.32, -2.18, 0.075).number([-0.02, 0.3, 'roof'], [0.12, 0.66, 0.24])
   },
@@ -261,7 +261,7 @@ const BODIES: Record<Model, (k: Kit) => void> = {
     k.soft(k.trim, BLACK, 0.74, 0.24, 0.06, { y: 0.66, z: 1.88 }, 0.03).ring(k.shine, CHROME, 0.2, 0.026, { y: 0.66, z: 1.9, sx: 2, sy: 0.68 })
     for (const y of [0.6, 0.66, 0.72]) k.soft(k.shine, CHROME, 0.66, 0.016, 0.03, { y, z: 1.905 }, 0.006)
     k.soft(k.shine, CHROME, 1.36, 0.08, 0.09, { y: 0.44, z: 1.92 }).soft(k.shine, CHROME, 1.36, 0.08, 0.09, { y: 0.5, z: -1.92 }); pair(s => k.soft(k.shine, CHROME, 0.06, 0.22, 0.1, { x: s * 0.42, y: 0.48, z: 1.96 }).soft(k.shine, CHROME, 0.06, 0.2, 0.1, { x: s * 0.42, y: 0.54, z: -1.96 }))
-    k.pod(1.98, 0.6, [0.14, 0.42], 0.13, true).flaps(DARK).lamp(k.tail, 0.6, 0.74, -1.83, 0.075, -1).lamp(k.tail, 0.6, 0.58, -1.84, 0.05, -1)
+    k.pod(1.98, 0.6, [0.14, 0.42], 0.13, true).flaps(DARK).lamp(k.tail, 0.46, 0.76, -1.9, 0.08, -1).lamp(k.tail, 0.46, 0.61, -1.91, 0.05, -1)
     // Spare wheels on a rack on the roof, because they've been here before.
     pair(s => k.rod([s * 0.42, 1.52, -1.1], [s * 0.42, 1.66, -1.1], 0.018).rod([s * 0.42, 1.52, -0.3], [s * 0.42, 1.66, -0.3], 0.018).rod([s * 0.42, 1.66, -1.2], [s * 0.42, 1.66, -0.2], 0.018)); for (const z of [-1.1, -0.84, -0.58, -0.32]) k.rod([-0.42, 1.66, z], [0.42, 1.66, z], 0.016)
     k.trim.cylinder(0x1d1e23, 0.36, 0.2, { x: 0, y: 1.68, z: -0.72 }, 24); k.shine.cylinder(CREAM, 0.21, 0.02, { x: 0, y: 1.88, z: -0.72 }, 20); k.trim.cylinder(BLACK, 0.08, 0.03, { x: 0, y: 1.885, z: -0.72 }, 12)
@@ -316,7 +316,7 @@ const BODIES: Record<Model, (k: Kit) => void> = {
     k.soft(k.paint, BODY, 1.72, 0.055, 0.42, { y: 1.62, z: -1.74, rx: -0.12 }, 0.024) // the wing
     for (let i = 0; i < 5; i++) k.soft(k.trim, BLACK, 0.86, 0.025, 0.05, { y: k.over(0, -1.32 + i * 0.09) + 0.015, z: -1.32 + i * 0.09 }, 0.01)
     k.vent(-0.56, 1.52).pod(1.82, 0.8, [0.16, 0.47], 0.13).flaps(YELLOW)
-    pair(s => k.soft(k.head, 0xffffff, 0.36, 0.16, 0.08, { x: s * 0.56, y: 0.7, z: 1.99, ry: s * 0.3 }, 0.035).soft(k.trim, 0xff9d2e, 0.1, 0.12, 0.07, { x: s * 0.77, y: 0.7, z: 1.87, ry: s * 0.7 }, 0.02).soft(k.tail, 0xffffff, 0.3, 0.2, 0.05, { x: s * 0.6, y: 0.8, z: -2.02, ry: s * -0.14 }, 0.03))
+    pair(s => k.soft(k.head, 0xffffff, 0.36, 0.16, 0.08, { x: s * 0.52, y: 0.69, z: 2.07, ry: s * 0.2 }, 0.035).soft(k.trim, 0xff9d2e, 0.1, 0.12, 0.07, { x: s * 0.75, y: 0.69, z: 1.97, ry: s * 0.75 }, 0.02).soft(k.tail, 0xffffff, 0.3, 0.2, 0.05, { x: s * 0.57, y: 0.8, z: -2.06, ry: s * -0.06 }, 0.03))
     k.soft(k.trim, BLACK, 0.6, 0.07, 0.04, { y: 0.7, z: 2.06 }, 0.02).soft(k.trim, BLACK, 1.3, 0.2, 0.08, { y: 0.46, z: 2.03 }, 0.03).soft(k.trim, BLACK, 1.5, 0.05, 0.26, { y: 0.29, z: 2.0 }, 0.02).soft(k.trim, BLACK, 1.4, 0.24, 0.08, { y: 0.44, z: -2.0 }, 0.03)
     for (let i = 0; i < 3; i++) k.soft(k.trim, BLACK, 0.76, 0.035, 0.03, { y: 0.72 + i * 0.07, z: -2.055 }, 0.01)
     k.plates([0, 0.52, 2.085], [0, 0.58, -2.05]).pipes(0.16, 0.36, -2.04, 0.075).number([-0.04, 0.31, 'roof'], [0.1, 0.64, 0.24])

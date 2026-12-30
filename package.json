@@ -1,9 +1,9 @@
 {
-  "name": "tiny-tarmac-kerb-appeal",
+  "name": "tiny-tarmac-loose-ends",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Park the manners.",
+  "description": "Sideways is a direction.",
   "engines": {
     "node": ">=24"
   },

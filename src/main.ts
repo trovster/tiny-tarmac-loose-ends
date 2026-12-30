@@ -32,7 +32,7 @@ try {
   })
 } catch (error) {
   splash?.remove()
-  app.innerHTML = '<div class="boot">Tiny Tarmac: Kerb Appeal needs WebGL.<span>Turn on graphics acceleration and reload to play.</span></div>'
+  app.innerHTML = '<div class="boot">Tiny Tarmac: Loose Ends needs WebGL.<span>Turn on graphics acceleration and reload to play.</span></div>'
   console.error(error)
 }
 

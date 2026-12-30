@@ -98,7 +98,7 @@ export class World {
   /** Fades the bridge while somebody is driving underneath it. */
   fade(beneath: boolean, dt: number) {
     if (!this.track.bridge) return
-    const m = this.deckMaterial, to = beneath ? 0.24 : 1
+    const m = this.deckMaterial, to = beneath ? 0.11 : 1
     m.opacity += (to - m.opacity) * (1 - Math.exp(-9 * dt))
     if (m.opacity > 0.985 && !beneath) m.opacity = 1
     if (m.transparent !== m.opacity < 1) { m.transparent = m.opacity < 1; m.depthWrite = !m.transparent; m.needsUpdate = true }
