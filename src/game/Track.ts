@@ -1,4 +1,5 @@
-import type { Surface, TrackDef } from './Tracks'
+import { SURFACES } from './Tracks.ts'
+import type { Surface, TrackDef } from './Tracks.ts'
 
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
@@ -135,6 +136,21 @@ export class Track {
   distance(x: number, z: number) { let best = Infinity; for (const p of this.points) best = Math.min(best, (p.x - x) ** 2 + (p.z - z) ** 2); return Math.sqrt(best) }
   /** Metres of space beside the road and the banks that hold it up: less than 0 is on it. */
   room(x: number, z: number) { let best = Infinity; for (const p of this.points) best = Math.min(best, Math.hypot(p.x - x, p.z - z) - p.y * BANK); return best - this.edge }
+  /** What a co-driver would say: the next corner, and anything else in the way, up to `ahead` metres off. A 1 is nearly a hairpin, and a 6 is hardly there. */
+  note(s: number, ahead: number): { side: 1 | -1; grade: number; turn: number } | undefined {
+    let near = ahead, next: Bend | undefined
+    for (const b of this.bends) { const d = this.gap(s, b.from); if (d > -4 && d < near && !(this.open && b.from > this.line + this.goal)) { near = d; next = b } }
+    if (!next) return
+    return { side: next.side, grade: [16, 20, 24, 30, 44].filter(r => next.radius >= r).length + 1, turn: (next.to - next.from) / next.radius }
+  }
+  hazard(s: number, ahead: number): string {
+    const { zones = [], crests = [] } = this.def, all: [at: number, what: string][] = crests.map(([at]) => [at * this.length - 14, 'Jump'])
+    for (const [from, , what] of zones) if (what === 'water' || what === 'mud' || what === 'ice') all.push([from * this.length, SURFACES[what].name])
+    if (this.bridge) all.push([this.bridge.over - this.bridge.span - RAMP, 'Bridge'])
+    let near = ahead, name = ''
+    for (const [at, what] of all) { const d = this.gap(s, at); if (d > -6 && d < near) { near = d; name = what } }
+    return name
+  }
   /** Shortest way round from one distance to another: ahead is positive. */
   gap(from: number, to: number) { if (this.open) return to - from; const g = this.lap(to - from); return g > this.length / 2 ? g - this.length : g }
 }

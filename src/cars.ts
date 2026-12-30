@@ -364,7 +364,7 @@ export class CarModel {
   private own: [MeshPhongMaterial, MeshLambertMaterial, MeshBasicMaterial]
   private tail: MeshBasicMaterial
   private flames: Mesh
-  private spin = 0; private roll = 0; private dip = 0; private last = 0
+  private spin = 0; private roll = 0; private dip = 0; private last = 0; private pitch = 0
   constructor(def: CarDef, colour: number, number: number) {
     const c = build(def.id), coat = new MeshPhongMaterial({ vertexColors: true, color: new Color(colour).multiply(lift), specular: 0x6a6a6a, shininess: 55 }), badge = new MeshLambertMaterial({ map: roundel(number), alphaTest: 0.5, color: lift })
     this.tail = new MeshBasicMaterial({ color: 0x7a1d1a }); this.own = [coat, badge, this.tail]
@@ -378,9 +378,11 @@ export class CarModel {
     this.root.add(this.body, ...this.wheels)
   }
   update(c: Car, dt: number, time: number) {
-    this.root.position.set(c.x, c.y, c.z); this.root.rotation.set(0, c.yaw, 0, 'YXZ')
     const push = dt ? Math.max(-32, Math.min(32, (c.v - this.last) / dt)) : 0, ease = 1 - Math.exp(-9 * dt)
     this.last = c.v
+    // Up and down the slopes, and nose down after a jump.
+    this.pitch += ((c.air > 0.05 ? Math.max(-0.25, Math.min(0.25, -c.vy / Math.max(12, c.v))) : -Math.atan(c.slope)) - this.pitch) * (dt ? 1 - Math.exp(-14 * dt) : 1)
+    this.root.position.set(c.x, c.y, c.z); this.root.rotation.set(this.pitch, c.yaw, 0, 'YXZ')
     const turn = Math.sin(c.way - c.yaw) * 1.6 + c.steer * Math.min(1, Math.abs(c.v) / 14) * 0.55
     this.roll += (turn * 0.13 + c.kerb * 0.06 - this.roll) * ease; this.dip += (-push * 0.0022 - this.dip) * ease
     const rattle = c.kerb && c.v > 3 ? Math.sin(time * 90) * 0.035 : 0

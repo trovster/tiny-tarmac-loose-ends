@@ -1,24 +1,25 @@
 import { MeshBasicMaterial, OrthographicCamera, Scene, WebGLRenderer, WebGLRenderTarget } from 'three'
-import { City } from '../city/City'
+import { World } from '../world/World'
 import { Haptics } from '../Haptics'
 import { CarModel, vehicleMood } from '../cars'
 import { open, UI } from '../ui/UI'
 import { Chase } from './Camera'
 import { CARS } from './Car'
-import { headlights, Puffs, Rain, SkidMarks } from './Effects'
+import type { Car } from './Car'
+import { DIRT, headlights, Puffs, Rain, SkidMarks, Snow } from './Effects'
 import { Input } from './Input'
 import { Light } from './Mood'
-import { Race, starsFor } from './Race'
+import { Race, starsFor, starsIn } from './Race'
 import { Sound } from './Sound'
 import { Showroom } from './Showroom'
 import { loadBest, loadMuted, PODIUM, saveMuted, saveRace } from './Storage'
 import { finish, Track } from './Track'
-import { TRACKS } from './Tracks'
+import { RACES, SURFACES, TRACKS } from './Tracks'
 
 const STEP = 1 / 120
 const ROUTES = TRACKS.map(def => new Track(def))
 /** Vibration, in milliseconds on, off, on… */
-const FEEL = { kerb: [18, 34], boost: [30, 12], knock: [60], crash: [160, 40, 90], go: [70] }
+const FEEL = { kerb: [18, 34], land: [45], splash: [25, 20, 40], boost: [30, 12], knock: [60], crash: [160, 40, 90], go: [70] }
 type Mode = 'title' | 'garage' | 'playing' | 'paused' | 'results'
 
 export class Game {
@@ -30,15 +31,16 @@ export class Game {
   mode: Mode = 'title'
   private scene = new Scene()
   private light: Light
-  private city?: City
-  /** The next city, going up a few milliseconds at a time so that nothing stutters. */
-  private site?: { track: Track; work: Generator<void, City>; city?: City }
+  private world?: World
+  /** The next one, going up a few milliseconds at a time so that nothing stutters. */
+  private site?: { track: Track; work: Generator<void, World>; world?: World }
   private showroom?: Showroom
   private cars: CarModel[] = []
   private beams = headlights(6)
   private skids = new SkidMarks()
   private puffs = new Puffs()
   private rain = new Rain()
+  private snow = new Snow()
   private haptics: Haptics
   private sound?: Sound
   private muted = loadMuted()
@@ -51,6 +53,7 @@ export class Game {
   private lap = 1
   private full = false
   private wrong = 0
+  private quarter = 0
   private told = new Set<string>()
   private ratio = Math.min(devicePixelRatio, 2)
   private slow = 0
@@ -61,7 +64,7 @@ export class Game {
     this.canvas = canvas
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
     this.light = new Light(this.scene, this.renderer)
-    this.scene.add(this.beams, this.skids.mesh, this.puffs.mesh, this.rain.mesh)
+    this.scene.add(this.beams, this.skids.mesh, this.puffs.mesh, this.rain.mesh, this.snow.mesh)
     this.ui = new UI(parent, this.input, {
       start: () => this.start(), next: () => { this.ui.advance(); this.start() }, resume: () => this.pause(), restart: () => this.start(), menu: () => this.title(),
       pause: () => this.pause(), mute: () => this.mute(), garage: () => this.garage(), turn: by => { this.showroom!.angle += by },
@@ -95,47 +98,47 @@ export class Game {
   }
   private wake() { try { this.sound ??= new Sound(this.muted); this.sound.setActive(true) } catch { /* sound is optional */ } }
 
-  /** Starts on a track's city, unless it's the one that is already here. */
+  /** Starts building a track, unless it's the one that is already here. */
   private plan(track: Track) {
     if (this.site?.track === track) return
-    this.site?.city?.dispose()
-    this.site = this.city?.track === track ? undefined : { track, work: this.raise(track) }
+    this.site?.world?.dispose()
+    this.site = this.world?.track === track ? undefined : { track, work: this.raise(track) }
   }
-  /** Builds a city, then sends it to the graphics card a piece at a time by drawing each on one unseen dot. */
-  private *raise(track: Track): Generator<void, City> {
-    const city = yield* City.build(track), dot = new WebGLRenderTarget(1, 1), scene = new Scene(), all = new OrthographicCamera(-2e3, 2e3, 2e3, -2e3, -2e3, 2e3)
+  /** Builds everything round a track, then sends it to the graphics card a piece at a time by drawing each on one unseen dot. */
+  private *raise(track: Track): Generator<void, World> {
+    const world = yield* World.build(track), dot = new WebGLRenderTarget(1, 1), scene = new Scene(), all = new OrthographicCamera(-2e3, 2e3, 2e3, -2e3, -2e3, 2e3)
     scene.overrideMaterial = new MeshBasicMaterial()
-    for (const piece of city.root.children) {
+    for (const piece of world.root.children) {
       scene.children = [piece] // borrowed, not moved
       this.renderer.setRenderTarget(dot); this.renderer.render(scene, all); this.renderer.setRenderTarget(null)
       yield
     }
     dot.dispose(); scene.overrideMaterial.dispose()
-    return city
+    return world
   }
   /** Carries on building for a few milliseconds. */
   private build(ms: number) {
     const { site } = this, end = performance.now() + ms
-    while (site && !site.city && performance.now() < end) { const r = site.work.next(); if (r.done) site.city = r.value }
+    while (site && !site.world && performance.now() < end) { const r = site.work.next(); if (r.done) site.world = r.value }
   }
   private load(race: Race) {
     this.race = race
     const { def } = race.track
     this.plan(race.track)
     if (this.site) {
-      this.city?.root.removeFromParent(); this.city?.dispose()
-      this.city = this.site.city ?? finish(this.site.work); this.site = undefined
-      this.scene.add(this.city.root)
+      this.world?.root.removeFromParent(); this.world?.dispose()
+      this.world = this.site.world ?? finish(this.site.work); this.site = undefined
+      this.scene.add(this.world.root)
       const m = this.light.set(def.light)
-      this.city.mood(m.leaves, m.glow)
-      this.beams.visible = m.glow > 0.4; this.beams.material.opacity = m.glow ** 2; this.rain.mesh.visible = def.light === 'rain'
+      this.world.mood(m.leaves, m.glow)
+      this.beams.visible = m.glow > 0.4; this.beams.material.opacity = m.glow ** 2 * 0.8; this.rain.mesh.visible = def.light === 'rain'; this.snow.mesh.visible = def.surface === 'snow'
     }
     vehicleMood(this.light.current.glow)
     this.cars.forEach(c => { c.root.removeFromParent(); c.dispose() })
     this.cars = race.racers.map(r => new CarModel(r.car.def, r.colour, r.number))
     this.scene.add(...this.cars.map(c => c.root))
     this.skids.clear(); this.ui.load(race)
-    this.accumulator = 0; this.ending = 0; this.lamps = -1; this.lap = 1; this.full = false; this.wrong = 0; this.last = performance.now()
+    this.accumulator = 0; this.ending = 0; this.lamps = -1; this.lap = 1; this.full = false; this.wrong = 0; this.quarter = 0; this.last = performance.now()
     this.input.clear()
   }
   private get mine() { const { car } = this.ui.choice; return { car: CARS[car], colour: this.ui.colours[car], number: this.ui.numbers[car] } }
@@ -168,11 +171,11 @@ export class Game {
   private tip(id: string, text: string) { if (this.told.has(id)) return; this.told.add(id); this.ui.toast(text) }
 
   private finish() {
-    const { race } = this, { place, player, manners } = race, id = race.track.def.id, before = (loadBest(id)?.place ?? 9) <= PODIUM || open(this.ui.choice.track + 1)
-    const { best, record } = saveRace(id, starsFor(place, manners), place, player.finish, race.bestLap)
+    const { race } = this, { place, player, manners } = race, id = race.track.def.id, before = (loadBest(id)?.place ?? 9) <= PODIUM, next = this.ui.choice.track + 1, races = next < RACES
+    const { best, record } = saveRace(id, race.solo ? starsIn(player.finish, race.targets) : starsFor(place, manners), place, player.finish, race.bestLap)
     this.mode = 'results'; this.haptics.stop(); this.sound?.setActive(false); this.input.clear()
-    if (place <= PODIUM && ROUTES[this.ui.choice.track + 1]) this.plan(ROUTES[this.ui.choice.track + 1]) // most likely what's next
-    this.ui.results(race, best.stars, record, !before && place <= PODIUM && this.ui.choice.track < TRACKS.length - 1, i => this.sound?.play('star', i))
+    if (place <= PODIUM && races) this.plan(ROUTES[next]) // most likely what's next
+    this.ui.results(race, best.stars, record, !before && !open(next, false) && place <= PODIUM && races, i => this.sound?.play('star', i))
   }
 
   private frame() {
@@ -184,7 +187,8 @@ export class Game {
     if (this.mode !== 'playing') this.build(6)
     if (this.mode === 'garage') { this.show(dt); return }
     if (!this.showroom && this.mode === 'title' && this.time > 0.6) this.prepare()
-    if (this.mode === 'title' && this.site?.city) { this.demo(); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.canvas.animate({ opacity: [0.3, 1] }, 260) }
+    if (this.mode === 'title' && this.site?.world) { this.demo(); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.canvas.animate({ opacity: [0.3, 1] }, 260) }
+    if (this.mode === 'title' && this.race.solo && this.race.player.finish) this.demo() // it has an end, unlike a lap
     const { race } = this, { player } = race, { car } = player
     if (this.input.consume('reset') && this.mode === 'playing' && !race.countdown && !player.finish) { race.recover(); this.view.update(car, 0, true) }
     this.time += dt; this.accumulator += dt
@@ -196,14 +200,14 @@ export class Game {
     if (this.beams.visible) this.beams.place(race.racers.map(r => r.car))
     this.puffs.update(dt)
     this.view.update(car, dt)
-    this.city!.update(this.time); this.rain.update(dt, this.view.focus.x, this.view.focus.z)
+    this.world!.update(this.time); this.world!.fade(race.track.beneath(car.s, 4), dt); this.snow.update(dt, this.view.focus.x, this.view.focus.z); this.rain.update(dt, this.view.focus.x, this.view.focus.z)
     if (this.mode === 'playing') {
       this.announce(dt)
       this.sound?.update(car); this.ui.update(race)
       this.haptics.loop(car.boosting ? FEEL.boost : car.kerb && car.v > 6 ? FEEL.kerb : undefined)
       if (player.finish && (this.ending += dt) > 2.2) this.finish()
     }
-    if (this.mode === 'results' && this.home !== (this.home = race.racers.filter(r => r.finish).length)) this.ui.order(race)
+    if (this.mode === 'results' && !race.solo && this.home !== (this.home = race.racers.filter(r => r.finish).length)) this.ui.order(race)
     this.draw()
     this.adapt(raw)
   }
@@ -217,30 +221,54 @@ export class Game {
       this.lamps = lamps; this.ui.lights(lamps)
     }
     if (race.countdown) return
+    if (race.split && race.split.quarter > this.quarter) {
+      const { quarter, gap } = race.split, late = gap > 0
+      this.quarter = quarter; this.sound?.play('lap'); this.ui.toast(`${['A quarter', 'Half', 'Three quarters'][quarter - 1]} of the way: ${Math.abs(gap).toFixed(1)} s ${late ? 'behind' : 'ahead'}`, late)
+    }
     if (player.laps.length + 1 > this.lap) {
       this.lap = player.laps.length + 1
-      if (player.finish) { this.ui.toast(['Nobody saw that coming', 'You won!', 'Second. Hmm', 'Third! Podium!'][race.place] ?? 'Over the line'); this.sound?.play('finish'); this.puffs.burst(car.x, 2, car.z, [0xffbe3d, 0xfff6e4, 0xff8f7a, 0x37b78c], 40, 0.3, 12) }
+      if (player.finish) { this.ui.toast(race.solo ? player.finish <= race.target ? 'Home in time!' : `${(player.finish - race.target).toFixed(2)} s too late` : ['Nobody saw that coming', 'You won!', 'Second. Hmm', 'Third! Podium!'][race.place] ?? 'Over the line'); this.sound?.play('finish'); this.puffs.burst(car.x, 2, car.z, [0xffbe3d, 0xfff6e4, 0xf0b46c, 0x37b78c], 40, 0.3, 12) }
       else { this.sound?.play('lap'); this.ui.toast(this.lap === race.laps ? 'Last lap!' : `Lap ${this.lap}`) }
     }
-    if (race.time > 3.5) this.tip('kerbs', 'Ride the red and white kerbs to fill the boost')
+    if (race.time > 3.5) this.tip('sideways', 'Go sideways to fill the boost')
     if (car.charge >= 1 && !this.full) { this.sound?.play('full'); this.tip('boost', document.body.classList.contains('touch') ? 'Boost is full!' : 'Boost is full! Hold B') }
     this.full = car.charge >= 1
     // Facing the wrong way, and getting further.
     this.wrong = Math.abs(car.angle) > 2 && car.v > 3 ? this.wrong + dt : 0
     if (this.wrong > 0.8) { this.wrong = -3; this.ui.toast('Other way!', true) }
   }
-  private knocks(c: { hit: number; x: number; z: number; yaw: number; d: number }, mine: boolean) {
-    if (c.hit < 1.5) { c.hit = 0; return }
-    const power = c.hit; c.hit = 0
-    if (power > 3) this.puffs.burst(c.x, 0.6, c.z, [0xffe3a6, 0xffbe3d, 0xb9afa3], Math.min(12, power), 0.14, 6)
+  private knocks(c: Car, mine: boolean) {
+    const { hit, landed, splash, y } = c, { bits, cloud } = DIRT[c.surface]
+    c.hit = 0; c.landed = 0; c.splash = 0
+    if (landed > 2) {
+      for (let i = 0; i < 8; i++) { const a = i * 0.785, u = Math.cos(a), v = Math.sin(a); this.puffs.add(c.x + u * 1.4, y + 0.3, c.z + v * 1.4, cloud, 0.4 + Math.random() * 0.4, 0.6, u * 3.5, 0.6, v * 3.5) }
+      if (mine) { this.sound?.play('land', landed); this.haptics.play(FEEL.land); this.view.shake(Math.min(0.35, landed * 0.035)) }
+    }
+    if (splash > 6) {
+      this.puffs.burst(c.x + Math.sin(c.yaw) * 1.6, y + 0.4, c.z + Math.cos(c.yaw) * 1.6, bits, 18, 0.24, 4 + splash * 0.15, 13)
+      if (mine) { this.sound?.play('splash', splash); this.haptics.play(FEEL.splash) }
+    }
+    if (hit < 1.5) return
+    if (hit > 3) this.puffs.burst(c.x, y + 0.6, c.z, [0xffe3a6, 0xffbe3d, ...bits], Math.min(12, hit), 0.14, 6)
     if (!mine) return
-    this.sound?.play('bump', power); this.haptics.play(power > 9 ? FEEL.crash : FEEL.knock); if (power > 3) this.view.shake(power * 0.055)
+    this.sound?.play('bump', hit); this.haptics.play(hit > 9 ? FEEL.crash : FEEL.knock); if (hit > 3) this.view.shake(hit * 0.055)
   }
-  private smoke(c: Race['player']['car'], dt: number) {
-    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw)
-    for (const side of [-0.9, 0.9]) if (c.slide > 0.25 && Math.random() < dt * 30 * c.slide) this.puffs.add(c.x - fx * 1.5 - fz * side, 0.3, c.z - fz * 1.5 + fx * side, 0xf0ebe0, 0.3 + Math.random() * 0.45, 0.7, 0, 0.7, 0)
-    if (c.kerb && Math.random() < dt * 14) this.puffs.add(c.x - Math.cos(c.yaw) * c.kerb, 0.2, c.z + Math.sin(c.yaw) * c.kerb, Math.random() < 0.5 ? 0xffd27a : 0xfff6e4, 0.12, 0.35, (Math.random() - 0.5) * 4, 3, (Math.random() - 0.5) * 4, 9)
-    if (c.boosting && Math.random() < dt * 40) this.puffs.add(c.x - fx * 3, 0.5, c.z - fz * 3, Math.random() < 0.5 ? 0xffb35a : 0xfff0d0, 0.28, 0.35, 0, 0.5, 0)
+  /** Whatever comes off the wheels: smoke on tarmac, dust and stones where it's loose, and sheets of spray in the wet. */
+  private smoke(c: Car, dt: number) {
+    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), { cloud, bits } = DIRT[c.surface], { loose } = SURFACES[c.surface], wet = c.surface === 'water' || c.surface === 'mud', y = c.y, any = Math.random, down = c.air < 0.05
+    if (down) for (const side of [-0.9, 0.9]) {
+      const x = c.x - fx * 1.5 - fz * side, z = c.z - fz * 1.5 + fx * side, speed = Math.abs(c.v)
+      if (wet) for (let n = speed * 2.4 * dt; n > any(); n--) { // out to the side, and a little forwards
+        const at = any() < 0.5 ? 2.8 : 0, out = Math.sign(side) * (2.5 + any() * 4)
+        this.puffs.add(x + fx * at, y + 0.25, z + fz * at, bits[Math.floor(any() * bits.length)], 0.12 + any() * 0.2, 0.55, -fz * out + fx * speed * 0.35, 2.4 + any() * 3, fx * out + fz * speed * 0.35, 13)
+      } else if (loose < 0.2) { if (c.slide > 0.25 && any() < dt * 30 * c.slide) this.puffs.add(x, y + 0.3, z, cloud, 0.3 + any() * 0.45, 0.7, 0, 0.7, 0) }
+      else {
+        if (speed > 5 && any() < dt * speed * loose * (0.45 + c.slide * 0.9)) this.puffs.add(x, y + 0.25, z, cloud, 0.24 + any() * 0.4 + c.slide * 0.35, 0.55 + any() * 0.4, fx * speed * 0.2, 0.9, fz * speed * 0.2)
+        if (any() < dt * 34 * c.slide) this.puffs.add(x, y + 0.15, z, bits[Math.floor(any() * bits.length)], 0.07 + any() * 0.09, 0.5, (any() - 0.5) * 5 - fx * 3, 2 + any() * 2.5, (any() - 0.5) * 5 - fz * 3, 12)
+      }
+    }
+    if (c.kerb && any() < dt * 14) this.puffs.add(c.x - Math.cos(c.yaw) * c.kerb, y + 0.2, c.z + Math.sin(c.yaw) * c.kerb, any() < 0.5 ? 0xffd27a : 0xfff6e4, 0.12, 0.35, (any() - 0.5) * 4, 3, (any() - 0.5) * 4, 9)
+    if (c.boosting && any() < dt * 40) this.puffs.add(c.x - fx * 3, y + 0.5, c.z - fz * 3, any() < 0.5 ? 0xffb35a : 0xfff0d0, 0.28, 0.35, 0, 0.5, 0)
   }
   private draw() { this.light.follow(this.view.focus, this.view.reach); this.renderer.render(this.scene, this.view.camera) }
   /** Lowers the resolution, a step at a time, if the device can't keep up. */
@@ -250,5 +278,5 @@ export class Game {
   }
   /** For development and the artwork: draws this moment, and stops. */
   hold() { this.renderer.setAnimationLoop(null); this.last = performance.now() }
-  dispose() { this.controller.abort(); this.renderer.setAnimationLoop(null); this.input.dispose(); this.sound?.dispose(); this.city?.dispose(); this.renderer.dispose(); this.ui.root.remove() }
+  dispose() { this.controller.abort(); this.renderer.setAnimationLoop(null); this.input.dispose(); this.sound?.dispose(); this.world?.dispose(); this.renderer.dispose(); this.ui.root.remove() }
 }

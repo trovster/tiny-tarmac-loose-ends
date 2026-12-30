@@ -1,10 +1,11 @@
 import { CAR } from './Car'
 import type { Car } from './Car'
+import { SURFACES } from './Tracks'
 
 const MASTER = 0.7, IDLE = 46 // engine note at rest (Hz)
 type Wave = OscillatorType
 
-/** Everything is synthesised: a small, busy engine, tyres, kerbs, the boost, and one-shot effects. Never changes the game. */
+/** Everything is synthesised: a small, busy engine, tyres, whatever is under them, kerbs, the boost, and one-shot effects. Never changes the game. */
 export class Sound {
   private ctx: AudioContext
   private master: GainNode
@@ -15,6 +16,8 @@ export class Sound {
   private engineGain: GainNode
   private engineFilter: BiquadFilterNode
   private road: GainNode
+  private loose: GainNode
+  private spray: GainNode
   private squeal: GainNode
   private screech: GainNode
   private rumble: GainNode
@@ -44,6 +47,8 @@ export class Sound {
     this.rattle = this.oscillator('square', IDLE / 2, this.gain(0.1, clatter.gain))
 
     this.road = this.hiss('lowpass', 420, 0.8)
+    this.loose = this.hiss('bandpass', 1150, 0.5)
+    this.spray = this.hiss('highpass', 2600, 0.4)
     this.squeal = this.hiss('bandpass', 1900, 1.4)
     this.screech = this.gain(0, this.drive)
     const scream = this.oscillator('sawtooth', 880, this.filter('bandpass', 1500, 2, this.screech))
@@ -67,9 +72,11 @@ export class Sound {
   update(c: Car) {
     const t = this.ctx.currentTime, set = (p: AudioParam, value: number, ease = 0.06) => p.setTargetAtTime(value, t, ease)
     const speed = Math.min(1.2, Math.abs(c.v) / CAR.top), push = c.boosting ? 1 : c.throttle, gears = Math.min(4.8, speed * 5), note = IDLE + Math.floor(gears) * 9 + (gears % 1) * 62 + push * 10 + (c.boosting ? 14 : 0)
+    const down = c.air > 0.05 ? 0 : 1, wet = c.surface === 'water' || c.surface === 'mud', grippy = c.surface === 'tarmac' ? 1 : 0 // only tarmac squeals
     for (const o of this.voices) set(o.osc.frequency, note * o.scale, 0.04)
     set(this.rattle.frequency, note / 2); set(this.engineFilter.frequency, 320 + note * 5 + push * 500, 0.08); set(this.engineGain.gain, 0.06 + push * 0.05 + speed * 0.02, 0.08)
-    set(this.road.gain, speed * 0.05 + (c.paved ? 0.06 : 0)); set(this.squeal.gain, c.slide * 0.1, 0.04); set(this.screech.gain, c.slide * 0.045, 0.04)
+    set(this.road.gain, down * speed * 0.05 + (c.rough ? 0.06 : 0)); set(this.squeal.gain, grippy * c.slide * 0.1, 0.04); set(this.screech.gain, grippy * c.slide * 0.045, 0.04)
+    set(this.loose.gain, wet ? 0 : down * SURFACES[c.surface].loose * speed * (0.05 + c.slide * 0.11)); set(this.spray.gain, wet ? down * speed * 0.16 : 0, 0.03)
     set(this.rumble.gain, c.kerb && c.v > 3 ? 0.13 : 0, 0.02); set(this.rumbleOsc.frequency, 14 + Math.abs(c.v) * 1.5)
     set(this.whoosh.gain, c.boosting ? 0.2 : 0, 0.05)
   }
@@ -85,14 +92,16 @@ export class Sound {
     g.gain.setValueAtTime(level, t); g.gain.exponentialRampToValueAtTime(0.0005, t + length)
     s.connect(f).connect(g).connect(this.master); s.start(t, Math.random()); s.stop(t + length)
   }
-  play(name: 'light' | 'go' | 'bump' | 'full' | 'lap' | 'finish' | 'star' | 'tap', power = 1) {
+  play(name: 'light' | 'go' | 'bump' | 'splash' | 'land' | 'full' | 'lap' | 'finish' | 'star' | 'tap', power = 1) {
     const t = this.ctx.currentTime
     if (t < (this.wait[name] ?? 0)) return
-    this.wait[name] = t + (name === 'bump' ? 0.18 : 0.04)
+    this.wait[name] = t + (name === 'bump' || name === 'splash' || name === 'land' ? 0.18 : 0.04)
     switch (name) {
       case 'light': this.tone('square', 440, 440, 0.22, 0.09); break
       case 'go': this.tone('square', 880, 880, 0.6, 0.1); this.tone('triangle', 880, 880, 0.6, 0.14); break
       case 'bump': { const l = Math.min(0.5, 0.08 + power * 0.03); this.crunch(320, 0.2, l); this.tone('sine', 120, 45, 0.2, l); if (power > 9) this.crunch(1600, 0.16, 0.22) } break
+      case 'splash': this.crunch(1500, 0.45, Math.min(0.4, 0.1 + power * 0.01), 0, 'bandpass'); this.crunch(500, 0.3, 0.25); break
+      case 'land': { const l = Math.min(0.4, 0.1 + power * 0.03); this.crunch(240, 0.16, l); this.tone('sine', 95, 40, 0.18, l) } break
       case 'full': [784, 1175].forEach((f, i) => this.tone('triangle', f, f, 0.13, 0.13, i * 0.07)); break
       case 'lap': [659, 784, 988].forEach((f, i) => this.tone('triangle', f, f, 0.2, 0.16, i * 0.09)); break
       case 'finish': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => { this.tone('triangle', f, f, i === 5 ? 0.6 : 0.17, 0.17, i * 0.12); this.tone('square', f / 2, f / 2, 0.14, 0.035, i * 0.12) }); break

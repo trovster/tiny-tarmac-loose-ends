@@ -160,7 +160,7 @@ export class World {
       }
       if (surface === 'mud') for (let k = 0; k < 5; k++) { // standing water, and splats
         const p = track.beside((i + rand() * (j - i)) * step, (rand() - 0.5) * wide * 0.86)
-        b.poly(k < 2 ? 0x8a7a68 : shade(rut, 0.9), blot(k < 2 ? 0.7 + rand() * 0.8 : 0.4 + rand(), 9, rand, 0.4), { x: p.x, y: p.y + Y.road + 0.011 + k * 0.0006, z: p.z })
+        b.poly(k < 2 ? 0x5f676b : shade(rut, 0.9), blot(k < 2 ? 0.7 + rand() * 0.8 : 0.4 + rand(), 9, rand, 0.4), { x: p.x, y: p.y + Y.road + 0.011 + k * 0.0006, z: p.z })
       }
       if (surface === 'tarmac') {
         for (const s of [-1, 1]) b.band(PAINT, this.side(i, j, s * (half - 0.42)), this.side(i, j, s * (half - 0.26)), Y.mark)

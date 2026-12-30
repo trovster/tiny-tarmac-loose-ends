@@ -19,7 +19,7 @@ export function saveRace(id: string, stars: boolean[], place: number, time: numb
   write(`track:${id}`, best)
   return { best, record: !!old && lap < old.lap }
 }
-/** Finishing in the top three opens the next track. */
+/** Finishing in the top three opens the next track. The time trial is always open, see UI.ts. */
 export const PODIUM = 3
 export const unlocked = (ids: readonly string[], i: number) => i === 0 || (loadBest(ids[i - 1])?.place ?? 9) <= PODIUM
 

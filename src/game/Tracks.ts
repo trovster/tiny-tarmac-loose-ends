@@ -1,6 +1,6 @@
 /** A track is a closed loop of corners: [x, z, radius of the middle of the road], in metres, east and south. An open stage starts at the first and ends at the last. */
 export type Corner = [x: number, z: number, radius: number]
-export type Light = 'morning' | 'noon' | 'rain' | 'dusk' | 'night' | 'sunset' | 'dawn'
+export type Light = 'noon' | 'rain' | 'dusk' | 'night' | 'sunset' | 'dawn'
 export type Area = [x0: number, z0: number, x1: number, z1: number]
 export type Surface = 'tarmac' | 'gravel' | 'sand' | 'earth' | 'snow' | 'ice' | 'mud' | 'water'
 /** What's beside the road. */
@@ -49,11 +49,6 @@ export interface TrackDef {
 
 export const TRACKS: TrackDef[] = [
   {
-    id: 'loose-change', name: 'Loose Change', light: 'morning', laps: 3, half: 7.4, start: 88, surface: 'gravel', looks: [[0, 'forest']],
-    corners: [[-128, 74, 26], [22, 88, 42], [104, 62, 20], [72, 14, 17], [134, -28, 22], [104, -92, 24], [22, -66, 34], [-26, -98, 24], [-62, -34, 20], [-134, -40, 24]],
-    zones: [[0.315, 0.345, 'water'], [0.655, 0.7, 'mud'], [0.875, 0.9, 'water']], crests: [[0.108, 1.9, 28], [0.535, 1.6, 26]],
-  },
-  {
     id: 'bucket-and-spade', name: 'Bucket and Spade', light: 'noon', laps: 3, half: 8, start: 92, surface: 'sand', looks: [[0, 'beach']],
     corners: [[-176, 58, 24], [-30, 66, 60], [96, 50, 60], [178, 62, 22], [170, 4, 22], [92, -2, 26], [66, -58, 26], [-14, -60, 26], [-40, -8, 26], [-104, -16, 24], [-124, -66, 20], [-184, -54, 24]],
     zones: [[0.135, 0.165, 'water'], [0.245, 0.27, 'water'], [0.7, 0.74, 'mud']], crests: [[0.36, 1.9, 28], [0.525, 1.9, 28]], water: [-420, 80, 420, 260],
@@ -79,12 +74,12 @@ export const TRACKS: TrackDef[] = [
     zones: [[0.13, 0.4, 'gravel'], [0.445, 0.475, 'water'], [0.76, 0.93, 'gravel']], crests: [[0.185, 1.9, 28]],
   },
   {
-    id: 'long-way-home', name: 'Long Way Home', light: 'dawn', laps: 1, half: 6.8, start: 46, surface: 'gravel', looks: [[0, 'winter'], [0.25, 'forest'], [0.55, 'farm'], [0.8, 'village']],
+    id: 'long-way-home', name: 'Long Way Home', light: 'dawn', laps: 1, half: 6.8, start: 46, surface: 'gravel', looks: [[0, 'winter'], [0.09, 'forest'], [0.7, 'farm'], [0.88, 'village']],
     corners: [[-330, -230, 0], [-190, -230, 26], [-170, -160, 22], [-262, -132, 16], [-238, -84, 18], [-120, -108, 30], [-90, -196, 26], [10, -210, 28], [34, -120, 28], [-40, -66, 22], [-20, -4, 24], [70, -30, 28], [120, -120, 30], [208, -110, 26], [204, -20, 24], [120, 30, 26], [128, 96, 22], [36, 92, 26], [-20, 60, 24], [-96, 72, 22], [-92, 140, 24], [30, 168, 40], [220, 168, 0]],
-    zones: [[0, 0.09, 'snow'], [0.09, 0.115, 'ice'], [0.115, 0.25, 'snow'], [0.345, 0.36, 'water'], [0.55, 0.6, 'earth'], [0.6, 0.62, 'mud'], [0.62, 0.7, 'earth'], [0.7, 0.715, 'water'], [0.715, 0.8, 'earth'], [0.8, 1, 'tarmac']],
+    zones: [[0, 0.07, 'snow'], [0.345, 0.36, 'water'], [0.735, 0.76, 'earth'], [0.76, 0.775, 'mud'], [0.775, 0.8, 'earth'], [0.92, 1, 'tarmac']],
     crests: [[0.29, 1.9, 28], [0.47, 1.9, 28], [0.66, 1.6, 26]],
     open: { times: [78, 70, 65], splits: [0.25, 0.5, 0.75] },
   },
 ]
-/** The events with rivals. The last one is just you and a stopwatch. */
+/** How many of them have rivals. The last one is just you and a stopwatch. */
 export const RACES = TRACKS.filter(t => !t.open).length

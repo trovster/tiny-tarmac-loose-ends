@@ -1,18 +1,18 @@
 import { CARS, PAINTS } from '../game/Car'
 import type { Control, Input } from '../game/Input'
-import { MANNERS, ordinal } from '../game/Race'
+import { MANNERS, ordinal, starsIn } from '../game/Race'
 import type { Race } from '../game/Race'
 import { loadBest, loadChoice, PODIUM, saveChoice, unlocked } from '../game/Storage'
 import { Track } from '../game/Track'
-import { TRACKS } from '../game/Tracks'
+import { RACES, TRACKS } from '../game/Tracks'
 import { digits } from '../roundel'
 import { icons } from './icons'
 import { LOGO } from './logo'
 
 export const clock = (s: number) => { const t = Math.floor(s * 100 + 1e-6); return `${Math.floor(t / 6000)}:${String(Math.floor(t / 100) % 60).padStart(2, '0')}.${String(t % 100).padStart(2, '0')}` }
 const IDS = TRACKS.map(t => t.id)
-/** ?unlock opens every track. Never saved. */
-export const open = (i: number) => new URLSearchParams(location.search).has('unlock') || unlocked(IDS, i)
+/** The time trial is open from the start, and ?unlock opens every track. Never saved. */
+export const open = (i: number, cheat = true) => i >= RACES || cheat && new URLSearchParams(location.search).has('unlock') || unlocked(IDS, i)
 export interface Choice { track: number; manners: number; car: number }
 export interface Actions { start(): void; next(): void; resume(): void; restart(): void; menu(): void; pause(): void; mute(): void; garage(): void; choose(what: keyof Choice | 'look'): void; turn(by: number): void }
 
@@ -22,8 +22,9 @@ const pad = (control: Control, label: string, icon: string, text = '') => `<butt
 /** A track as an outline, in a box that fits it. */
 function outline(t: Track, extra = '') {
   const xs = t.points.map(p => p.x), zs = t.points.map(p => p.z), x = Math.min(...xs) - 16, z = Math.min(...zs) - 16
-  const d = t.points.filter((_, i) => i % 3 === 0).map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.z.toFixed(1)}`).join('') + 'z', a = t.beside(0, -15), b = t.beside(0, 15)
-  return `<svg viewBox="${x} ${z} ${Math.max(...xs) + 16 - x} ${Math.max(...zs) + 16 - z}" aria-hidden="true"><path class="way" d="${d}"/><path class="line" d="M${a.x} ${a.z}L${b.x} ${b.z}"/>${extra}</svg>`
+  const d = t.points.filter((_, i) => i % 3 === 0 || i === t.points.length - 1).map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.z.toFixed(1)}`).join('') + (t.open ? '' : 'z')
+  const lines = (t.open ? [t.line, t.line + t.goal] : [t.line]).map(s => { const a = t.beside(s, -15), b = t.beside(s, 15); return `M${a.x} ${a.z}L${b.x} ${b.z}` }).join('')
+  return `<svg viewBox="${x} ${z} ${Math.max(...xs) + 16 - x} ${Math.max(...zs) + 16 - z}" aria-hidden="true"><path class="way" d="${d}"/><path class="line" d="${lines}"/>${extra}</svg>`
 }
 const OUTLINES = TRACKS.map(def => outline(new Track(def)))
 /** How a car compares with the others, from a short bar for the worst to a full one for the best. */
@@ -31,7 +32,9 @@ const STATS = ([['Speed', 'top'], ['Acceleration', 'accel'], ['Grip', 'corner'],
   const all = CARS.map(c => c[key]), least = Math.min(...all), most = Math.max(...all)
   return { name, share: all.map(v => 0.35 + 0.65 * (v - least) / (most - least)) }
 })
-const HEADLINES = ['', 'Best kept city', 'So close', 'On the podium']
+const HEADLINES = ['', 'All tied up', 'So close', 'On the podium']
+/** Against the clock, by how many of the times were beaten. */
+const HOMECOMINGS = ['Dinner’s in the dog', 'Home, just about', 'Home in good time', 'Home before the kettle']
 
 export class UI {
   readonly root = document.createElement('div')
@@ -61,7 +64,7 @@ export class UI {
         <h1 class="lockup">${LOGO}</h1>
         <div class="setup">
           <div class="tracks" role="group" aria-label="Track"></div>
-          <div class="rivals" role="radiogroup" aria-label="Rivals"><b>Rivals</b>${MANNERS.map((m, i) => `<label class="pill"><input type="radio" name="manners" value="${i}"><span>${m.name}</span></label>`).join('')}</div>
+          <div class="rivals" role="radiogroup" aria-label="Rivals"><b></b>${MANNERS.map((_, i) => `<label class="pill"><input type="radio" name="manners" value="${i}"><span></span></label>`).join('')}</div>
           <button class="big to-garage"><span>Choose your car</span> ${icons.right}</button>
         </div>
         <p class="keys"><span><kbd>← → ↑ ↓</kbd> or <kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Handbrake</span><span><kbd>B</kbd> Boost</span><span><kbd>R</kbd> Reset</span></p>
@@ -82,6 +85,7 @@ export class UI {
         <div class="card place"><b></b><span class="lap"></span></div>
         <div class="card time"><b>0:00.00</b><span class="best"></span></div>
         <div class="map" aria-hidden="true"></div>
+        <div class="call" aria-hidden="true"><div><i>${icons.up}</i><b></b></div><span></span></div>
         <div class="gauge" role="meter" aria-label="Boost" aria-valuemin="0" aria-valuemax="100"><i></i><span>Boost</span></div>
         <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="toast" role="status" aria-live="polite"></div>
@@ -133,7 +137,7 @@ export class UI {
     this.root.addEventListener('contextmenu', e => e.preventDefault())
   }
   get colours() { return this.paints.map(i => PAINTS[i][1]) }
-  private pick(what: keyof Choice, i: number) { this.choice[what] = i; saveChoice(what, i); this.spec(); this.actions.choose(what) }
+  private pick(what: keyof Choice, i: number) { this.choice[what] = i; saveChoice(what, i); this.spec(); this.rivals(); this.actions.choose(what) }
   /** Drag the turntable round, or stop it. Turning it yourself stops it too, so that it stays where you leave it. */
   private turntable() {
     const grab = this.$('.grab'), button = this.$('.spin'), spin = (on: boolean) => { this.spinning = on; button.innerHTML = on ? icons.pause : icons.play; button.ariaLabel = on ? 'Stop the turntable' : 'Start the turntable' }
@@ -164,19 +168,25 @@ export class UI {
     this.$('.paused').hidden = name !== 'paused'; this.$('.results').hidden = name !== 'results'
     this.$('.title').inert = name !== 'title'; this.$('.garage').inert = name !== 'garage'
   }
+  /** Who to beat: three kinds of rival, or three times. */
+  private rivals() {
+    const { open: trial } = TRACKS[this.choice.track]
+    this.$('.rivals > b').textContent = trial ? 'Beat' : 'Rivals'; this.$('.rivals').ariaLabel = trial ? 'Time to beat' : 'Rivals'
+    this.root.querySelectorAll('.pill span').forEach((el, i) => { el.innerHTML = trial ? `${MANNERS[i].time} <small>${clock(trial.times[i]).slice(0, -3)}</small>` : MANNERS[i].name })
+  }
   title() {
-    this.screen('title'); this.toast('')
+    this.screen('title'); this.toast(''); this.rivals()
     const list = this.$('.tracks')
     list.innerHTML = TRACKS.map((t, i) => {
       const best = loadBest(t.id), free = open(i)
-      return `<button class="track ${t.light}" ${free ? '' : 'disabled'} aria-pressed="${i === this.choice.track}">${OUTLINES[i]}<b>${t.name}</b>${free ? `${starRow(best?.stars ?? [false, false, false])}<small>${best ? clock(best.lap) : `${t.laps} laps`}</small>` : `<span class="lock">${icons.lock}</span><small>Top ${PODIUM} in ${TRACKS[i - 1].name}</small>`}</button>`
+      return `<button class="track ${t.light}" ${free ? '' : 'disabled'} aria-pressed="${i === this.choice.track}">${OUTLINES[i]}<b>${t.name}</b>${free ? `${starRow(best?.stars ?? [false, false, false])}<small>${best ? clock(best.lap) : t.open ? 'Time trial' : `${t.laps} laps`}</small>` : `<span class="lock">${icons.lock}</span><small>Top ${PODIUM} in ${TRACKS[i - 1].name}</small>`}</button>`
     }).join('')
     list.querySelectorAll('button').forEach((el, i) => el.addEventListener('click', () => {
       list.querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)))
       this.pick('track', i)
     }))
   }
-  garage() { this.screen('garage'); this.spec() }
+  garage() { this.screen('garage'); this.spec(); this.$('.go span').textContent = TRACKS[this.choice.track].open ? 'Set off' : 'Race' }
   /** Chooses the next track, from the results. */
   advance() { this.choice.track++; saveChoice('track', this.choice.track) }
   load(race: Race) {
@@ -185,6 +195,7 @@ export class UI {
     this.dots = [...this.root.querySelectorAll<SVGCircleElement>('.map circle')].reverse()
     this.dots.forEach((el, i) => { el.setAttribute('r', i ? '9' : '13'); el.style.fill = hex(racers[i].colour); el.classList.toggle('you', !i) })
     this.shown = {}
+    this.$('.hud').classList.toggle('solo', race.solo)
   }
   play() { this.screen('playing'); if (document.activeElement instanceof HTMLElement) document.activeElement.blur() }
   pause() { this.screen('paused'); this.$('.resume').focus({ preventScroll: true }) }
@@ -192,11 +203,12 @@ export class UI {
 
   results(race: Race, stars: boolean[], record: boolean, opened: boolean, onStar: (i: number) => void) {
     this.screen('results')
-    const { place, manners } = race, last = this.choice.track === TRACKS.length - 1, el = this.$('.results')
-    el.querySelector('h2')!.textContent = HEADLINES[place] ?? 'Too polite'
+    const { place, manners } = race, last = this.choice.track >= RACES - 1, el = this.$('.results')
+    el.querySelector('h2')!.textContent = race.solo ? HOMECOMINGS[starsIn(race.player.finish, race.targets).filter(Boolean).length] : HEADLINES[place] ?? 'Came undone'
+    const name = (m: typeof MANNERS[number]) => race.solo ? m.time : m.name
     this.order(race)
-    el.querySelector('.won')!.innerHTML = MANNERS.map((m, i) => `<li class="${stars[i] ? 'on' : ''}" style="--i:${i}"><i>${icons.star}</i>${i === manners ? `<u>${m.name}</u>` : m.name}</li>`).join('')
-    el.querySelector('dl')!.innerHTML = [['Best lap', `${clock(race.bestLap)}${record ? ' <mark>New best</mark>' : ''}`], ['Kerb appeal', `${Math.round(race.appeal * 100)}%`]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')
+    el.querySelector('.won')!.innerHTML = MANNERS.map((m, i) => `<li class="${stars[i] ? 'on' : ''}" style="--i:${i}"><i>${icons.star}</i>${i === manners ? `<u>${name(m)}</u>` : name(m)}</li>`).join('')
+    el.querySelector('dl')!.innerHTML = [[race.solo ? 'Your time' : 'Best lap', `${clock(race.bestLap)}${record ? ' <mark>New best</mark>' : ''}`], ['Sideways', `${Math.round(race.flair * 100)}%`]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')
     const on = !last && open(this.choice.track + 1)
     this.$('.opened').textContent = opened ? `${TRACKS[this.choice.track + 1].name} is open` : !on && !last ? `Finish in the top ${PODIUM} to open ${TRACKS[this.choice.track + 1].name}` : ''
     this.$('.next').toggleAttribute('hidden', !on)
@@ -205,7 +217,12 @@ export class UI {
     el.querySelector<HTMLElement>(on ? '.next' : '.restart')!.focus({ preventScroll: true })
   }
   /** Who came where. Called again as the rest come in. */
-  order({ order, player }: Race) {
+  order({ order, player, solo, targets }: Race) {
+    if (solo) { // against the clock, the times to beat come home instead
+      const all = [...targets.map((time, i) => ({ name: MANNERS[i].time, time, you: false })), { name: 'You', time: player.finish, you: true }].sort((a, b) => a.time - b.time || +b.you - +a.you)
+      this.$('.order').innerHTML = all.map(r => `<li class="${r.you ? 'you' : ''}" style="--paint:${r.you ? hex(player.colour) : 'transparent'}"><b></b><i></i><span>${r.name}</span><span>${clock(r.time)}</span></li>`).join('')
+      return
+    }
     this.$('.order').innerHTML = order.map((r, i) => `<li class="${r === player ? 'you' : ''}" style="--paint:${hex(r.colour)}"><b>${ordinal(i + 1)}</b><i></i><span>${r.name}</span><span>${!r.finish ? 'Still out there' : r.finish <= player.finish ? clock(r.finish) : `+${(r.finish - player.finish).toFixed(2)}`}</span></li>`).join('')
   }
   toast(text: string, warn = false) {
@@ -218,13 +235,22 @@ export class UI {
   }
   /** How many of the three start lights are on, or -1 for none and out of sight. */
   lights(n: number) { const el = this.$('.lights'); el.classList.toggle('show', n >= 0); el.querySelectorAll('i').forEach((l, i) => l.classList.toggle('on', i < n)) }
+  /** The co-driver: which way the next corner goes, how tight it is, and what's in the way. */
+  private call({ track, player: { car, finish } }: Race) {
+    const ahead = 34 + Math.max(0, car.v) * 1.5, note = finish ? undefined : track.note(car.s, ahead), trouble = finish ? '' : track.hazard(car.s, ahead), el = this.$('.call')
+    el.classList.toggle('show', !!note || !!trouble); el.classList.toggle('plain', !note)
+    if (note) { this.text('.call b', String(note.grade)); el.style.setProperty('--turn', `${Math.round(note.side * Math.min(150, Math.max(35, note.turn * 57)))}deg`); el.classList.toggle('left', note.side < 0) }
+    this.text('.call span', trouble)
+  }
   /** Called every frame; only touches the page when something has changed. */
   update(race: Race) {
     const { car } = race.player
-    this.text('.place b', ordinal(race.place)); this.text('.lap', `Lap ${race.lap}/${race.laps}`)
-    this.text('.time b', clock(race.player.finish || race.time)); this.text('.best', race.bestLap ? `Best ${clock(race.bestLap)}` : '')
+    if (race.solo) { this.text('.place b', `${Math.max(0, Math.min(100, Math.floor(race.player.distance / race.track.goal * 100)))}%`); this.text('.lap', `Beat ${clock(race.target)}`) }
+    else { this.text('.place b', ordinal(race.place)); this.text('.lap', `Lap ${race.lap}/${race.laps}`) }
+    this.call(race)
+    this.text('.time b', clock(race.player.finish || race.time)); this.text('.best', race.bestLap && !race.solo ? `Best ${clock(race.bestLap)}` : '')
     const g = this.$('.gauge')
-    g.style.setProperty('--charge', String(car.charge)); g.classList.toggle('full', car.charge >= 1); g.classList.toggle('on', car.boosting); g.classList.toggle('filling', !!car.kerb)
+    g.style.setProperty('--charge', String(car.charge)); g.classList.toggle('full', car.charge >= 1); g.classList.toggle('on', car.boosting); g.classList.toggle('filling', car.sideways > 0.1)
     const percent = String(Math.round(car.charge * 10) * 10); if (g.ariaValueNow !== percent) g.ariaValueNow = percent
     race.racers.forEach((r, i) => this.dots[i].setAttribute('transform', `translate(${r.car.x.toFixed(1)} ${r.car.z.toFixed(1)})`))
   }

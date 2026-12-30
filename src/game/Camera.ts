@@ -19,6 +19,8 @@ export class Chase {
   private away = LOW
   private lead = 0
   private jolt = 0
+  /** Height of the road under the car, a little late so that a jump doesn't throw the picture about. */
+  private high = 0
   private aspect = 1
   resize(width: number, height: number) { this.aspect = width / height; this.camera.aspect = this.aspect; this.camera.updateProjectionMatrix() }
   shake(amount: number) { this.jolt = Math.min(1, Math.max(this.jolt, amount)) }
@@ -27,14 +29,15 @@ export class Chase {
     this.yaw = wrap(this.yaw + wrap(c.way + wrap(c.yaw - c.way) * 0.4 - this.yaw) * ease(4.2)) // mostly where it's going, so a skid doesn't swing the picture
     this.away += (Math.max(LOW + (HIGH - LOW) * pace, NARROWEST / (VIEW * this.aspect)) - this.away) * ease(1.6)
     this.lead += (4 + Math.max(0, c.v) * 0.16 - this.lead) * ease(2.2)
+    this.high += (c.y - this.high) * ease(6)
     const deep = this.away * VIEW, wide = deep * this.aspect, sin = Math.sin(this.yaw), cos = Math.cos(this.yaw)
     this.reach = Math.hypot(deep * 1.25, wide) / 2 + 8
     const lead = this.lead - deep * this.lower, side = wide * this.aside
-    this.focus.set(c.x + sin * lead + cos * side, 0, c.z + cos * lead - sin * side)
+    this.focus.set(c.x + sin * lead + cos * side, this.high, c.z + cos * lead - sin * side)
     this.jolt *= Math.exp(-5 * dt)
     const t = performance.now() / 1000, sx = Math.sin(t * 61) * this.jolt * 0.5, sz = Math.cos(t * 47) * this.jolt * 0.5
     const back = Math.sin(TILT) * this.away
-    this.camera.position.set(this.focus.x - sin * back + sx, Math.cos(TILT) * this.away, this.focus.z - cos * back + sz)
-    this.camera.lookAt(this.focus.x + sx, 0, this.focus.z + sz)
+    this.camera.position.set(this.focus.x - sin * back + sx, this.high + Math.cos(TILT) * this.away, this.focus.z - cos * back + sz)
+    this.camera.lookAt(this.focus.x + sx, this.high, this.focus.z + sz)
   }
 }

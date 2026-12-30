@@ -1,7 +1,20 @@
-import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, IcosahedronGeometry, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three'
+import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, Euler, IcosahedronGeometry, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Points, PointsMaterial, Quaternion, Vector3 } from 'three'
 import type { Car } from './Car'
+import type { Surface } from './Tracks'
 
-const m4 = new Matrix4(), q = new Quaternion(), p = new Vector3(), s = new Vector3(), UP = new Vector3(0, 1, 0)
+const m4 = new Matrix4(), q = new Quaternion(), p = new Vector3(), s = new Vector3(), tilt = new Euler(0, 0, 0, 'YXZ')
+
+/** What comes off the wheels on each surface: the cloud, the bits in it, and the marks left behind (water closes up again). */
+export const DIRT: Record<Surface, { cloud: number; bits: number[]; mark?: number }> = {
+  tarmac: { cloud: 0xf0ebe0, bits: [0x4b4c57, 0x6a6b75], mark: 0x17171c },
+  gravel: { cloud: 0xdcc8a6, bits: [0x94856f, 0xb8a47f, 0x7a6a52], mark: 0x64492c },
+  sand: { cloud: 0xecd9ab, bits: [0xd9bc80, 0xf0dcb0], mark: 0x8a6431 },
+  earth: { cloud: 0xa88a66, bits: [0x5e432b, 0x80603f], mark: 0x2c1c10 },
+  snow: { cloud: 0xffffff, bits: [0xffffff, 0xdfe8f8], mark: 0x6078a8 },
+  ice: { cloud: 0xf2faff, bits: [0xffffff, 0xc4e6f2], mark: 0xffffff },
+  mud: { cloud: 0x6e4f36, bits: [0x4b3423, 0x35241a, 0x67482f], mark: 0x1c110a },
+  water: { cloud: 0xe8f7f8, bits: [0xffffff, 0xbfe6ea, 0x8fd0d8] },
+}
 
 /** Ring buffer of tyre marks: the oldest are overwritten. */
 const MARKS = 2400
@@ -9,30 +22,35 @@ export class SkidMarks {
   readonly mesh: Mesh<BufferGeometry, MeshBasicMaterial>
   private positions = new Float32Array(MARKS * 12)
   private next = 0
-  private trails = new Map<number, { x: number; z: number; sx: number; sz: number }>()
+  private trails = new Map<number, { x: number; y: number; z: number; sx: number; sz: number }>()
+  private colours = new Float32Array(MARKS * 12)
+  private tint = new Color()
   constructor() {
     const g = new BufferGeometry(), index: number[] = []
     for (let i = 0; i < MARKS; i++) index.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3)
-    g.setIndex(index); g.setAttribute('position', new BufferAttribute(this.positions, 3))
-    this.mesh = new Mesh(g, new MeshBasicMaterial({ color: 0x17171c, transparent: true, opacity: 0.5, depthWrite: false, side: DoubleSide }))
+    g.setIndex(index); g.setAttribute('position', new BufferAttribute(this.positions, 3)); g.setAttribute('color', new BufferAttribute(this.colours, 3))
+    this.mesh = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, side: DoubleSide }))
     this.mesh.frustumCulled = false
   }
   /** Marks from the back wheels of one car. */
   update(c: Car, n: number) {
+    const { mark } = DIRT[c.surface]
     for (const [k, side] of [[0, -0.92], [1, 0.92]]) {
       const key = n * 2 + k
-      if (c.slide < 0.2) { this.trails.delete(key); continue }
-      const x = c.x - Math.sin(c.yaw) * 1.4 - Math.cos(c.yaw) * side, z = c.z - Math.cos(c.yaw) * 1.4 + Math.sin(c.yaw) * side, y = 0.075, last = this.trails.get(key)
-      if (!last) { this.trails.set(key, { x, z, sx: 0, sz: 0 }); continue }
+      if (c.slide < 0.2 || mark === undefined) { this.trails.delete(key); continue }
+      const x = c.x - Math.sin(c.yaw) * 1.4 - Math.cos(c.yaw) * side, z = c.z - Math.cos(c.yaw) * 1.4 + Math.sin(c.yaw) * side, y = c.track.at(c.s - 1.4 * Math.cos(c.angle)).y + 0.08, last = this.trails.get(key)
+      if (!last) { this.trails.set(key, { x, y, z, sx: 0, sz: 0 }); continue }
       const dx = x - last.x, dz = z - last.z, d = Math.hypot(dx, dz)
       if (d < 0.4) continue
       const sx = -dz / d * 0.17, sz = dx / d * 0.17, px = last.sx || sx, pz = last.sz || sz
       if (d < 4) {
-        this.positions.set([last.x - px, y, last.z - pz, last.x + px, y, last.z + pz, x + sx, y, z + sz, x - sx, y, z - sz], this.next * 12)
+        this.positions.set([last.x - px, last.y, last.z - pz, last.x + px, last.y, last.z + pz, x + sx, y, z + sz, x - sx, y, z - sz], this.next * 12)
+        const { r, g, b } = this.tint.set(mark)
+        this.colours.set([r, g, b, r, g, b, r, g, b, r, g, b], this.next * 12)
         this.next = (this.next + 1) % MARKS
-        this.mesh.geometry.attributes.position.needsUpdate = true
+        this.mesh.geometry.attributes.position.needsUpdate = this.mesh.geometry.attributes.color.needsUpdate = true
       }
-      this.trails.set(key, { x, z, sx, sz })
+      this.trails.set(key, { x, y, z, sx, sz })
     }
   }
   clear() { this.positions.fill(0); this.trails.clear(); this.mesh.geometry.attributes.position.needsUpdate = true }
@@ -40,6 +58,7 @@ export class SkidMarks {
 
 /** Rain, in a box that stays over whatever the camera is looking at. */
 const DROPS = 700, BOX = 70, FALL = 46
+const near = (v: number, c: number) => c - BOX / 2 + ((v - c) % BOX + BOX) % BOX
 export class Rain {
   readonly mesh = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0xcfe0f2, transparent: true, opacity: 0.4 }))
   private drops = Array.from({ length: DROPS }, () => [Math.random() * BOX, Math.random() * 26, Math.random() * BOX])
@@ -47,7 +66,6 @@ export class Rain {
   constructor() { this.mesh.geometry.setAttribute('position', new BufferAttribute(this.positions, 3)); this.mesh.frustumCulled = false; this.mesh.visible = false }
   update(dt: number, x: number, z: number) {
     if (!this.mesh.visible) return
-    const near = (v: number, c: number) => c - BOX / 2 + ((v - c) % BOX + BOX) % BOX
     this.drops.forEach((d, i) => {
       d[1] -= FALL * dt; if (d[1] < 0) d[1] += 26
       const dx = near(d[0], x), dz = near(d[2], z)
@@ -57,8 +75,32 @@ export class Rain {
   }
 }
 
-/** Chunky round puffs: tyre smoke, dust and sparks. */
-const PUFFS = 160
+/** Snow, in the same sort of box, taking its time. */
+const FLAKES = 900
+export class Snow {
+  readonly mesh = new Points(new BufferGeometry(), new PointsMaterial({ color: 0xffffff, size: 0.34, transparent: true, opacity: 0.9, depthWrite: false, alphaTest: 0.05, map: dot() }))
+  private flakes = Array.from({ length: FLAKES }, () => [Math.random() * BOX, Math.random() * 26, Math.random() * BOX, Math.random() * 6])
+  private positions = new Float32Array(FLAKES * 3)
+  private time = 0
+  constructor() { this.mesh.geometry.setAttribute('position', new BufferAttribute(this.positions, 3)); this.mesh.frustumCulled = false; this.mesh.visible = false }
+  update(dt: number, x: number, z: number) {
+    if (!this.mesh.visible) return
+    this.time += dt
+    this.flakes.forEach((f, i) => {
+      f[1] -= (3 + f[3] * 0.4) * dt; if (f[1] < 0) f[1] += 26
+      this.positions.set([near(f[0] + Math.sin(this.time + f[3]) * 0.8 + this.time * 1.6, x), f[1], near(f[2] + Math.cos(this.time * 0.8 + f[3]) * 0.8, z)], i * 3)
+    })
+    this.mesh.geometry.attributes.position.needsUpdate = true
+  }
+}
+function dot() {
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
+  canvas.width = canvas.height = 32; ctx.fillStyle = '#fff'; ctx.arc(16, 16, 15, 0, 7); ctx.fill()
+  return new CanvasTexture(canvas)
+}
+
+/** Chunky round puffs: tyre smoke, dust, mud, spray and sparks. */
+const PUFFS = 420
 export class Puffs {
   readonly mesh = new InstancedMesh(new IcosahedronGeometry(1, 1), new MeshLambertMaterial({ flatShading: true, emissive: 0xffffff, emissiveIntensity: 0.12 }), PUFFS)
   private list = Array.from({ length: PUFFS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 9, life: 1, size: 0, fall: 0 }))
@@ -103,5 +145,5 @@ export function headlights(n: number) {
   const material = glow(128, 256, 0xffdf9e, (u, v) => { const far = 1 - v; return Math.min(1, 0.42 * (beam(u - 0.44 + far * 0.08, far) + beam(u - 0.56 - far * 0.08, far)) * (1 - far) ** 1.5 * Math.min(1, far * 8)) })
   const m = new InstancedMesh(new PlaneGeometry(15, 18).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0.16, 11), material, n)
   m.frustumCulled = false
-  return Object.assign(m, { place: (cars: readonly Car[]) => { cars.forEach((c, i) => m.setMatrixAt(i, m4.compose(p.set(c.x, 0, c.z), q.setFromAxisAngle(UP, c.yaw), s.setScalar(1)))); m.instanceMatrix.needsUpdate = true } })
+  return Object.assign(m, { place: (cars: readonly Car[]) => { m.count = cars.length; cars.forEach((c, i) => { const y = c.track.at(c.s).y, far = c.track.at(c.s + 14 * Math.cos(c.angle)).y; m.setMatrixAt(i, m4.compose(p.set(c.x, y, c.z), q.setFromEuler(tilt.set(-Math.atan((far - y) / 14), c.yaw, 0)), s.setScalar(1))) }); m.instanceMatrix.needsUpdate = true } })
 }
