@@ -11,13 +11,14 @@ import { casino, land, LAND, PROPS, scatter } from './Country'
 import { blot, dispose, inside, words } from './Kit'
 import type { Kit, Pick, Truck } from './Kit'
 import { blocks, palm, street, tree } from './Town'
+import { DEEP, edging, Glints, MIDDLE, SHALLOW } from './Water'
 
 const YELLOW = 0xffbe3d, INK = 0x24262c, AMBER = 0xf0b46c, GREEN = 0x1f5a48, RED = 0xd8352c, WHITE = 0xf3ead6, CORAL = 0xff8f7a, TEAL = 0x3f8f86, BLUE = 0x4b6fa5
 const PAINT = 0xe4dfd2, KERBSTONE = 0xc4bbae, SNOW = 0xf2f6ff, WOOD = 0x8a6547, STONE = 0xa9a79c, STEEL = 0x3b4048, CONCRETE = 0xb4aea2, HEDGE = 0x5f7440
 const FLAGS = [AMBER, YELLOW, 0x7fd8f5, WHITE, 0x8fd19e]
 const AXLE = Math.PI / 2
-/** Heights of the flat things on the ground (m): the verge, then the road, then what's painted on it, then the kerbs. */
-const Y = { stream: 0.022, verge: 0.03, road: 0.045, mark: 0.058, kerb: 0.11 }
+/** Heights of the flat things on the ground (m): the verge, then the road, then what's painted on it, then any stream across it, then the kerbs. */
+const Y = { verge: 0.03, road: 0.045, mark: 0.058, water: 0.064, kerb: 0.11 }
 const CELL = 12 // a plot in the town (m), see Town.ts
 
 /** The road's own colour, its ruts, its loose edges, and the stones on it. */
@@ -29,7 +30,7 @@ const ROAD: Record<Surface, { base: number; rut: number; loose: number; stone: n
   snow: { base: 0xc6d2e6, rut: 0xa7b6d0, loose: SNOW, stone: 0xffffff },
   ice: { base: 0x9fcfe4, rut: 0xc4e6f2, loose: 0xe6f4fa, stone: 0xffffff },
   mud: { base: 0x4b3423, rut: 0x35241a, loose: 0x67482f, stone: 0x5a412c },
-  water: { base: 0x4d9cb0, rut: 0x68b3c2, loose: 0xdff1f0, stone: 0x8d8f8a },
+  water: { base: SHALLOW, rut: MIDDLE, loose: 0xdff1f0, stone: 0x8d8f8a },
 }
 /** Which surfaces leave ruts and loose edges behind. */
 const soft = (s: Surface) => s !== 'tarmac' && s !== 'ice' && s !== 'water'
@@ -47,6 +48,7 @@ export class World {
   /** The bridge, and the roof of the tunnel, apart from the rest because they have to be seen through. */
   private deck = new Batch()
   private waves: Mesh[] = []
+  private glints: Glints[] = []
   private pools?: InstancedMesh
   private crowd!: Crowd
   private lamps: { x: number; y: number; z: number }[] = []
@@ -70,7 +72,7 @@ export class World {
       yield* blocks(kit, track, w.truck, { x: 30, z: 23, r: 18 })
       casino(kit.solid.put({ x: 30, z: 23 }), kit.glass.put({ x: 30, z: 23 }), kit)
     } else {
-      yield* land(kit, track, (x, z) => w.look(x, z))
+      yield* land(kit, track, (x, z) => w.look(x, z), (x, z) => w.clear(x, z, 1))
       yield* w.props(kit)
       yield* w.scenery(kit)
     }
@@ -78,7 +80,7 @@ export class World {
     w.crowd = new Crowd(w.stands(rand), rand); yield
     for (const [grid, material, cast] of [[kit.ground, flat(), false], [kit.solid, flat(), true], [kit.leaves, w.leafMaterial, true], [kit.glass, w.glassMaterial, false]] as const) for (const m of grid.meshes(material, cast)) { w.root.add(m); yield }
     if (track.bridge || track.def.tunnel) w.root.add(w.deck.mesh(w.deckMaterial))
-    w.root.add(w.crowd.root, ...w.waves); w.lettering()
+    w.root.add(w.crowd.root, ...w.waves, ...w.glints.map(g => g.mesh)); w.lettering()
     return w
   }
   /** leaves: tint for every tree. light: how brightly the windows and lamps are lit, 0 to 1. */
@@ -93,7 +95,7 @@ export class World {
     this.pools.frustumCulled = false; this.root.add(this.pools)
   }
   update(time: number) {
-    this.crowd.update(time)
+    this.crowd.update(time); for (const g of this.glints) g.update(time)
     this.waves.forEach((w, i) => { const t = time * 0.55 + i * 2.1; w.position.z = Math.sin(t) * 1.3 - i * 0.2; w.position.y = Math.sin(t) * -0.05 })
   }
   /** Fades the bridge or the roof of the tunnel while somebody is driving underneath it. */
@@ -150,8 +152,9 @@ export class World {
         const w = 1 + rand() * 3, o = (rand() - 0.5) * (wide - w), a = i + Math.floor(rand() * 5), e = Math.min(j, a + 2 + Math.floor(rand() * 7))
         if (e > a) b.band(shade(base, soft(surface) ? 0.93 + rand() * 0.13 : 0.88 + rand() * 0.24), this.side(a, e, o - w / 2), this.side(a, e, o + w / 2), Y.road + 0.002 + k * 0.001)
       }
-      if (surface === 'water') { // ripples, and foam where it meets the bank
-        for (let k = i; k < j; k++) for (let q = 0; q < 3; q++) { const o = (rand() - 0.5) * (wide + 1), w = 0.5 + rand() * 1.1; b.band(rand() < 0.5 ? rut : shade(base, 1.45), this.side(k, k + 1, o - w), this.side(k, k + 1, o + w).map(([x, z, y]): Point => [x + 0.15, z + 0.15, y]), Y.road + 0.004); if (rand() < 0.2) this.dot(b, k, o, 0.12 + rand() * 0.16, loose, Y.road + 0.006) }
+      if (surface === 'water') { // the stream goes over the road there, so this goes over that: bubbles, and foam and dry ground down both sides
+        for (let k = i; k < j; k++) for (let q = 0; q < 3; q++) if (rand() < 0.2) { const p = track.beside(k * step, (rand() - 0.5) * (wide + 1)); b.disc(loose, 0.12 + rand() * 0.16, p.x, p.z, p.y + Y.water + 0.011, 7) }
+        for (const s of [-1, 1]) b.band(verge, this.side(i, j, s * half), this.side(i, j, k => out(k, s)), Y.water + 0.012).band(loose, this.side(i, j, k => s * (half - 0.15 - jag(k, s) * 0.75)), this.side(i, j, k => s * (half + 0.25 + jag(k, -s) * 0.45)), Y.water + 0.014)
       } else {
         // Ruts or rubber on the way everybody goes, which shows the way round.
         const track = (o: number, w: number, c: Colour, y: number) => b.band(c, this.side(i, j, k => line.offset[k] + o - w * (soft(surface) ? 0.7 + jag(k, 1) * 0.6 : 1)), this.side(i, j, k => line.offset[k] + o + w * (soft(surface) ? 0.7 + jag(k, -1) * 0.6 : 1)), y)
@@ -166,7 +169,7 @@ export class World {
       if (surface === 'tarmac') {
         for (const s of [-1, 1]) b.band(PAINT, this.side(i, j, s * (half - 0.42)), this.side(i, j, s * (half - 0.26)), Y.mark)
         for (let k = i; k < j; k += 7) b.band(shade(PAINT, 0.8), this.side(k, Math.min(j, k + 2), -0.08), this.side(k, Math.min(j, k + 2), 0.08), Y.mark)
-      } else if (!def.kerbs || surface !== 'water') for (const s of [-1, 1]) { // what's been thrown to the sides
+      } else if (surface !== 'water') for (const s of [-1, 1]) { // what's been thrown to the sides
         b.band(loose, this.side(i, j, k => s * (half - 0.15 - jag(k, s) * 0.75)), this.side(i, j, k => s * (half + 0.25 + jag(k, -s) * 0.45)), Y.road + 0.012)
         if (soft(surface)) for (let k = 0; k < 7; k++) { const p = track.beside((i + rand() * (j - i)) * step, s * (half - 0.7 + rand() * 1.6)), r = 0.06 + rand() ** 2 * 0.2; b.blob(shade(stone, 0.85 + rand() * 0.3), r, { x: p.x, y: p.y + Y.road + r * 0.2, z: p.z, ry: rand() * 6 }, 0) }
       }
@@ -174,28 +177,44 @@ export class World {
       const next = kind(j)
       if (next !== surface && (j < last || !track.open)) for (let k = 0; k < 26; k++) {
         const back = rand() < 0.5, from = back ? next : surface, far = rand() ** 1.6 * 4.6, p = track.beside(j * step + (back ? -far : far), (rand() - 0.5) * wide)
-        b.poly(ROAD[from].base, blot((from === 'water' ? 0.5 : 0.35) + rand() * 0.75 * (1.25 - far / 5), 8, rand, 0.45), { x: p.x, y: p.y + Y.road + 0.014 + k * 0.0004, z: p.z })
+        b.poly(ROAD[from].base, blot((from === 'water' ? 0.5 : 0.35) + rand() * 0.75 * (1.25 - far / 5), 8, rand, 0.45), { x: p.x, y: p.y + (next === 'water' || surface === 'water' ? Y.water : Y.road) + 0.016 + k * 0.0004, z: p.z })
       }
       i = j
     }
-    // Streams: the water comes from one side and goes off the other.
-    for (const [from, to, what] of def.zones ?? []) if (what === 'water') for (const s of [-1, 1]) {
+    // Streams, like the rivers in Tiny Tarmac 2 and 3: over the road from one side to the other, under the barriers, and as wide as the ford.
+    for (const [from, to, what] of def.zones ?? []) if (what === 'water') {
       yield
-      const mid = (from + to) / 2 * track.length, w = (to - from) * track.length / 2, f = track.at(mid), near: Point[] = [], far: Point[] = [], long = 46
-      let bendy = 0
-      for (let o = edge - 0.6; o < edge + long; o += 2.4) {
-        const p = track.beside(mid, s * o), k = Math.min(1, (o - edge + 0.6) / 16), half = w * (1 - k * 0.55) * (0.94 + rand() * 0.12)
-        bendy += (rand() - 0.5) * 1.5 * k
-        const [ux, uz] = [Math.sin(f.yaw), Math.cos(f.yaw)]
-        if (o > edge + 2 && [-half, 0, half].some(h => track.room(p.x + ux * (bendy + h), p.z + uz * (bendy + h)) < 0.6)) break
-        near.push([p.x + ux * (bendy - half), p.z + uz * (bendy - half)]); far.push([p.x + ux * (bendy + half), p.z + uz * (bendy + half)])
-        if (o > edge + 2) this.taken.push({ x: p.x + ux * bendy, z: p.z + uz * bendy, r: half + 0.6 })
-        if (o > edge + 1) for (const e of [-1, 1]) if (rand() < 0.75) solid.at(p.x + ux * (bendy + e * half), p.z + uz * (bendy + e * half)).blob(shade(this.lookAt(mid) === 'winter' ? SNOW : STONE, 0.8 + rand() * 0.25), 0.3 + rand() * 0.6, { sy: 0.6, ry: rand() * 6 }, 0)
+      const mid = (from + to) / 2 * track.length, w = (to - from) * track.length / 2, { yaw } = track.at(mid), ux = Math.sin(yaw), uz = Math.cos(yaw), long = 46, line: (Spot & { half: number; off: boolean })[] = []
+      for (const s of [-1, 1]) { // each way from the middle of the road
+        let bendy = 0
+        for (let o = s < 0 ? 2 : 0; o < edge + long; o += 2) {
+          const p = track.beside(mid, s * o), k = Math.max(0, Math.min(1, (o - edge) / 16)), off = o > edge + 1
+          let half = w * (1 - k * 0.55)
+          bendy += (rand() - 0.5) * 1.4 * k
+          const x = p.x + ux * bendy, z = p.z + uz * bendy
+          const tight = () => o > edge + 4 && [-half, 0, half].some(h => track.room(x + ux * h, z + uz * h) < 0.6)
+          while (half > 3 && tight()) half -= 0.5 // squeezes past a bend
+          if (tight()) break
+          line[s < 0 ? 'unshift' : 'push']({ x, y: 0, z, yaw: 0, half, off })
+          if (off) this.taken.push({ x, z, r: half + 1.4 })
+        }
       }
-      if (near.length < 2) continue
-      const g = ground.at(f.x, f.z), mix = (t: number): Point[] => near.map(([x, z], i) => [x + (far[i][0] - x) * t, z + (far[i][1] - z) * t]); g.offset = undefined
-      g.band(ROAD.water.base, near, far, Y.stream).band(ROAD.water.loose, near, mix(0.05), Y.stream + 0.003).band(ROAD.water.loose, mix(0.95), far, Y.stream + 0.003)
-      for (const t of [0.24, 0.47, 0.71]) g.band(ROAD.water.rut, mix(t), mix(t + 0.05), Y.stream + 0.003)
+      if (line[0].z > line.at(-1)!.z) line.reverse() // down to the sea, where there is one
+      line.forEach((p, i) => { const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)]; p.yaw = Math.atan2(b.x - a.x, b.z - a.z) })
+      // Each strip goes as far as `share` of the way to the edge and `more` metres past it, and its own edges wander.
+      const g = ground.at(line[0].x, line[0].z), strip = (colour: Colour, part: Spot[], share: number, more: number, y: number, rough: number) => {
+        const side = (e: number) => { let stray = 0; return (part as typeof line).map((p): Point => { stray = stray * 0.6 + (rand() - 0.5) * rough; const d = e * (p.half * share + more + stray); return [p.x + ux * d, p.z + uz * d] }) }
+        g.offset = undefined; g.band(colour, side(-1), side(1), y)
+      }
+      const start = line.findIndex(p => !p.off), end = line.findLastIndex(p => !p.off)
+      for (const bank of [line.slice(0, start + 1), line.slice(end)]) if (bank.length > 1) { const { ground: soil, verge } = LAND[this.lookAt(mid)]; strip(shade(soil, 0.88), bank, 1, 4, 0.016, 2.4); strip(shade(verge, 1.1), bank, 1, 1.75, 0.02, 1.4) }
+      strip(SHALLOW, line, 1, 0.3, Y.water, 0.9); strip(MIDDLE, line, 0.72, 0, Y.water + 0.003, 1.3); strip(DEEP, line, 0.36, 0, Y.water + 0.006, 1.8)
+      const glints: Spot[] = []
+      for (const p of line) {
+        for (let k = p.half * 0.42; k > rand(); k--) { const d = (rand() - 0.5) * p.half * 1.66, on = rand() * 2; glints.push({ x: p.x + ux * d + Math.sin(p.yaw) * on, y: 0, z: p.z + uz * d + Math.cos(p.yaw) * on, yaw: p.yaw }) }
+        if (p.off) for (const e of [-1, 1]) if (rand() < 0.8) { const d = e * (p.half - 0.6 + rand() * 3), x = p.x + ux * d, z = p.z + uz * d; if (track.room(x, z) > 1.4) edging(solid.at(x, z), this.lookAt(mid) === 'winter' ? SNOW : STONE, rand) }
+      }
+      this.glints.push(new Glints(glints, Y.water + 0.009, rand))
     }
     // Kerbs: red and white by turns, on a circuit.
     const stripe = Math.max(1, Math.round(1.6 / step))
@@ -212,7 +231,6 @@ export class World {
     if (track.open) box(0xffffff, -1.4, 0, 0.18, 2.7)
     else for (let k = 0; k < 6; k++) { const g = grid(k); box(0xffffff, g.s + 2.6, g.d, 0.18, 2.7); for (const o of [-1.27, 1.27]) box(0xffffff, g.s + 1.9, g.d + o, 1.4, 0.16) }
   }
-  private dot(b: Batch, i: number, d: number, r: number, colour: Colour, y: number) { const p = this.track.beside(i * this.track.step, d); b.disc(colour, r, p.x, p.z, p.y + y, 7) }
   /** How far the bank reaches out for each metre up: less where it would come down on the road under the bridge. */
   private reach(i: number, side: number) {
     const { bridge, step, points, edge } = this.track, p = points[i]

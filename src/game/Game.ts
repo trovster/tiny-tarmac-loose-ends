@@ -253,11 +253,12 @@ export class Game {
     if (!mine) return
     this.sound?.play('bump', hit); this.haptics.play(hit > 9 ? FEEL.crash : FEEL.knock); if (hit > 3) this.view.shake(hit * 0.055)
   }
-  /** Whatever comes off the wheels: smoke on tarmac, dust and stones where it's loose, and sheets of spray in the wet. */
+  /** Whatever comes off the wheels: smoke on tarmac, dust and stones where it's loose, spray in water with a trail behind it, and splats in the mud. */
   private smoke(c: Car, dt: number) {
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), { cloud, bits } = DIRT[c.surface], { loose } = SURFACES[c.surface], wet = c.surface === 'water' || c.surface === 'mud', y = c.y, any = Math.random, down = c.air < 0.05
     if (down) for (const side of [-0.9, 0.9]) {
       const x = c.x - fx * 1.5 - fz * side, z = c.z - fz * 1.5 + fx * side, speed = Math.abs(c.v)
+      if (c.surface === 'water') { for (const at of [0, 2.8]) if (speed > 3 && any() < dt * speed * 0.9) this.puffs.add(x + fx * at, y + 0.2, z + fz * at, cloud, 0.4 + any() * 0.5, 0.9, fx * c.v * 0.1, 0.6, fz * c.v * 0.1) }
       if (wet) for (let n = speed * 2.4 * dt; n > any(); n--) { // out to the side, and a little forwards
         const at = any() < 0.5 ? 2.8 : 0, out = Math.sign(side) * (2.5 + any() * 4)
         this.puffs.add(x + fx * at, y + 0.25, z + fz * at, bits[Math.floor(any() * bits.length)], 0.12 + any() * 0.2, 0.55, -fz * out + fx * speed * 0.35, 2.4 + any() * 3, fx * out + fz * speed * 0.35, 13)

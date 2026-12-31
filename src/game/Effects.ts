@@ -13,7 +13,7 @@ export const DIRT: Record<Surface, { cloud: number; bits: number[]; mark?: numbe
   snow: { cloud: 0xffffff, bits: [0xffffff, 0xdfe8f8], mark: 0x6078a8 },
   ice: { cloud: 0xf2faff, bits: [0xffffff, 0xc4e6f2], mark: 0xffffff },
   mud: { cloud: 0x6e4f36, bits: [0x4b3423, 0x35241a, 0x67482f], mark: 0x1c110a },
-  water: { cloud: 0xe8f7f8, bits: [0xffffff, 0xbfe6ea, 0x8fd0d8] },
+  water: { cloud: 0xcfeef0, bits: [0xffffff, 0xbfe6ea, 0x8fd0d8] },
 }
 
 /** Ring buffer of tyre marks: the oldest are overwritten. */
@@ -100,7 +100,7 @@ function dot() {
 }
 
 /** Chunky round puffs: tyre smoke, dust, mud, spray and sparks. */
-const PUFFS = 420
+const PUFFS = 800
 export class Puffs {
   readonly mesh = new InstancedMesh(new IcosahedronGeometry(1, 1), new MeshLambertMaterial({ flatShading: true, emissive: 0xffffff, emissiveIntensity: 0.12 }), PUFFS)
   private list = Array.from({ length: PUFFS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 9, life: 1, size: 0, fall: 0 }))

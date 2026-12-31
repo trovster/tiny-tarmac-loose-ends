@@ -237,7 +237,7 @@ const CELL = 24, FIELD = 48
 const FIELDS: [colour: number, furrow: number, gap: number][] = [[0x7d9450, 0, 0], [0xc9a95a, 0xbb9a4c, 1.8], [0x7a5a40, 0x694b35, 1.5], [0x8aa354, 0x6f8a44, 2.2], [0x748b4b, 0, 0], [0xb7a35a, 0xa8924c, 2.6]]
 const field = (x: number, z: number) => FIELDS[Math.abs(Math.floor(x / FIELD) * 5 + Math.floor(z / FIELD) * 3) % FIELDS.length]
 /** The ground itself: grass, sand or snow, in uneven patches, with fields on a farm and stripes on a circuit. */
-export function* land(kit: Kit, track: Track, look: (x: number, z: number) => Look): Generator<void> {
+export function* land(kit: Kit, track: Track, look: (x: number, z: number) => Look, clear: (x: number, z: number) => boolean): Generator<void> {
   const { ground, solid, rand, pick } = kit, { points, def } = track, xs = points.map(p => p.x), zs = points.map(p => p.z), OUT = 84
   const wet = def.water ? [def.water] : []
   for (let x = Math.floor((Math.min(...xs) - OUT) / CELL) * CELL; x < Math.max(...xs) + OUT; x += CELL) for (let z = Math.floor((Math.min(...zs) - OUT) / CELL) * CELL; z < Math.max(...zs) + OUT; z += CELL) {
@@ -251,7 +251,7 @@ export function* land(kit: Kit, track: Track, look: (x: number, z: number) => Lo
     else for (let i = 0; i < 5; i++) { const s = kind === 'winter' || kind === 'beach' ? 0.5 : 1; g.poly(shade(pick(patches), 0.97 + rand() * 0.06), blot(2 + rand() * 5, 11, rand, 0.4).map(([u, v]): [number, number] => [u, v * s]), { x: (rand() - 0.5) * CELL, y: 0.004 + i * 0.002 + rand() * 0.0015, z: (rand() - 0.5) * CELL }) }
     if (kind === 'farm') for (const [px, pz, w, d] of [[x, cz, 0.9, 6], [cx, z, 6, 0.9]]) { // a hedge round each field
       if (mod(px === x ? x : z, FIELD) > 1) continue
-      for (let o = -9; o <= 9; o += 6) { const u = px + (px === x ? 0 : o), v = pz + (px === x ? o : 0); if (track.room(u, v) > 5.2 && rand() < 0.9) solid.at(u, v).box(shade(0x5f7440, 0.84 + rand() * 0.3), w, 1 + rand() * 0.4, d + 0.1) }
+      for (let o = -9; o <= 9; o += 6) { const u = px + (px === x ? 0 : o), v = pz + (px === x ? o : 0); if (track.room(u, v) > 5.2 && clear(u, v) && rand() < 0.9) solid.at(u, v).box(shade(0x5f7440, 0.84 + rand() * 0.3), w, 1 + rand() * 0.4, d + 0.1) }
     }
   }
 }
